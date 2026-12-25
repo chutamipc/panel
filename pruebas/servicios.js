@@ -5,19 +5,22 @@
 const fs = require("fs"), path = require("path"), http = require("http"), { RAIZ, RUTINA, semilla } = require("./apoyo.js");
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 
-/* caidas: rutas que responden 404 o 500 para simular una pagina caida. */
+/* caidas: rutas que responden 404 o 500 para simular una pagina caida. Los archivos se pueden
+   reusar 10 minutos, como en GitHub Pages. Si se le pone .version, sirve el panel como si se
+   hubiera publicado esa version. */
 function dominio(caidas = {}) {
-  const srv = http.createServer((q, r) => {
-    const p = decodeURIComponent(new URL(q.url, "http://x").pathname), fin = (c, t, x) => { r.writeHead(c, { "Content-Type": t || "text/html", "Cache-Control": "no-store" }); r.end(q.method === "HEAD" ? undefined : x); };
+  const yo = {}, srv = http.createServer((q, r) => {
+    const p = decodeURIComponent(new URL(q.url, "http://x").pathname), fin = (c, t, x) => { r.writeHead(c, { "Content-Type": t || "text/html", "Cache-Control": c === 200 ? "max-age=600" : "no-store" }); r.end(q.method === "HEAD" ? undefined : x); };
     if (caidas[p]) return fin(caidas[p]);
     if (p === "/") return fin(200, "text/html", "<!DOCTYPE html><title>Chuta</title><h1>Chuta, Mi PC!</h1>");
     if (p === "/diamante-plus/") return fin(200, "text/html", "<!DOCTYPE html><title>Diamante+</title><h1>Diamante+</h1>");
     const [pre, raiz] = [["/panel/", RAIZ], ["/rutina/", RUTINA]].find(x => p.startsWith(x[0])) || []; if (!pre) return fin(404);
     const f = path.join(raiz, p.slice(pre.length).replace(/(^|\/)$/, "$1index.html"));
     if (!f.startsWith(raiz) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) return fin(404);
-    fin(200, TIPOS[path.extname(f)] || "application/octet-stream", fs.readFileSync(f));
+    let x = fs.readFileSync(f); if (yo.version && /(panel|^)\/?(index\.html|sw\.js)$/.test(path.relative(RAIZ, f))) x = x.toString().replace(/(\?v=|VERSION = ")[\d.]+/g, "$1" + yo.version);
+    fin(200, TIPOS[path.extname(f)] || "application/octet-stream", x);
   });
-  return new Promise(ok => srv.listen(0, "127.0.0.1", () => ok({ url: `http://127.0.0.1:${srv.address().port}`, cerrar: () => srv.close() })));
+  return new Promise(ok => srv.listen(0, "127.0.0.1", () => ok(Object.assign(yo, { url: `http://127.0.0.1:${srv.address().port}`, cerrar: () => srv.close() }))));
 }
 
 /* ---------- Firestore por REST, con reglas de verdad: cada base solo lee su dueño ---------- */
@@ -75,18 +78,22 @@ const SDK = {
     export const signInWithPopup = async a => { if (globalThis.sinVentanas) throw Object.assign(new Error("no"), { code: "auth/popup-blocked" }); poner(a.p, true); a.oyen.forEach(f => f(usuario(a))); };
     export const signOut = async a => { poner(a.p, false); a.oyen.forEach(f => f(null)); };`
 };
-/* Respuestas de la API publica de GitHub. o.githubCaido, o.sinDetalle, o.publicacion ("failure"), o.avisoGithub */
+/* Respuestas de la API publica de GitHub. o.githubCaido, o.sinDetalle (o el nombre de un solo repo),
+   o.publicacion ("failure"), o.avisoGithub. Lo pedido queda en o.github. La lista viene por la ultima
+   subida a cualquier rama, que no es el orden de los cambios. */
+const DIAS = { panel: .3, rutina: 3, "diamante-plus": 5, "chutamipc.github.io": 32 };
 function github(o, ruta) {
+  o.github.push(ruta);
   if (o.githubCaido) return [403, { message: "API rate limit exceeded" }];
-  if (/^\/users\//.test(ruta)) return [200, ["rutina", "diamante-plus", "chutamipc.github.io", "nuevo-proyecto", "panel"].map((n, i) => ({ name: n, html_url: `https://github.com/chutamipc/${n}`, description: null, pushed_at: `2026-12-2${4 - i}T19:18:12Z`, has_pages: i !== 3, default_branch: "main", fork: false, archived: false }))];
-  if (o.sinDetalle) return [403, { message: "API rate limit exceeded" }];
+  if (/^\/users\//.test(ruta)) return [200, ["chutamipc.github.io", "rutina", "diamante-plus", "nuevo-proyecto", "panel"].map((n, i) => ({ name: n, html_url: `https://github.com/chutamipc/${n}`, description: null, pushed_at: `2026-12-2${4 - i}T19:18:12Z`, has_pages: i !== 3, default_branch: "main", fork: false, archived: false }))];
   const n = ruta.split("/")[3];
-  if (/commits/.test(ruta)) return [200, [{ sha: "a7900af623435a6f", html_url: "https://github.com/x", commit: { message: n === "rutina" ? "Tablero nuevo, dieta de 3 comidas y arreglos de datos (#3)\n\nDetalle" : "<img src=x onerror=alert(1)> Página 2.0.1", committer: { date: new Date(Date.now() - 3 * 864e5).toISOString() } } }]];
+  if (o.sinDetalle === true || o.sinDetalle === n) return [403, { message: "API rate limit exceeded" }];
+  if (/commits/.test(ruta)) return [200, [{ sha: "a7900af623435a6f", html_url: "https://github.com/x", commit: { message: n === "rutina" ? "Tablero nuevo, dieta de 3 comidas y arreglos de datos (#3)\n\nDetalle" : "<img src=x onerror=alert(1)> Página 2.0.1", committer: { date: new Date(Date.now() - DIAS[n] * 864e5).toISOString() } } }]];
   return [200, { workflow_runs: [{ name: "pages build and deployment", path: "dynamic/pages/pages-build-deployment", status: "completed", conclusion: o.publicacion && n === "rutina" ? o.publicacion : "success", updated_at: "2026-12-22T19:19:01Z", html_url: "https://github.com/x/actions/runs/1" }] }];
 }
 /* Conecta todo lo simulado a un contexto de Playwright. */
 async function simular(cx, o = {}) {
-  o.pedidos = []; const bases = basesDePrueba(o.ahora || Date.now()); o.fuera = [];
+  o.pedidos = []; o.github = []; const bases = basesDePrueba(o.ahora || Date.now()); o.fuera = [];
   await cx.route(u => u.hostname !== "127.0.0.1", async r => {
     const q = r.request(), u = new URL(q.url()), json = ([c, x]) => r.fulfill({ status: c, contentType: "application/json", headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" }, body: JSON.stringify(x) });
     if (o.sinRed) return r.abort();

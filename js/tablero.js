@@ -144,7 +144,8 @@ async function entrarEn(id, boton) {
 function pintarGithub() {
   const g = estado.github, seguidos = reposFijos(), nuevos = (g && g.repos || []).map(r => r.nombre).filter(n => !seguidos.includes(n));
   poner($("#repos"), seguidos.concat(nuevos).map(n => filaTeclas(n, ACCESOS.github, GH + n)));
-  const lista = (g && g.repos || []).filter(r => r.cambios && r.cambios.length).slice(0, 4);
+  /* Por la fecha del cambio que se muestra: GitHub ordena por la ultima subida a cualquier rama. */
+  const fecha = r => Date.parse(r.cambios[0].cuando) || 0, lista = (g && g.repos || []).filter(r => r.cambios && r.cambios.length).sort((a, b) => fecha(b) - fecha(a)).slice(0, 4);
   const pub = { publicando: "publicándose", fallo: "falló al publicarse" };
   poner($("#lista-cambios"), !g ? h("p", { class: "nota" }, estado.enLinea ? "Preguntando a GitHub…" : "Sin conexión.")
     : g.error ? h("p", { class: "nota" }, "GitHub no contestó. Los enlaces de abajo siguen funcionando.")

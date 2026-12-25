@@ -5,14 +5,17 @@
    - Archivos con ?v=, fuentes e imagenes: la copia, porque cada version tiene su direccion.
    - plan.js y datos.js de Rutina (con ellos se calcula que toca hoy): primero la red y, sin
      internet, la copia.
+   - Al instalar una version se pide todo de nuevo: GitHub Pages deja que el navegador reuse
+     cada archivo 10 minutos y se podria guardar la portada anterior.
    - Las caches son de todo el dominio: solo se lee la propia y solo se borran las que
      empiezan por "panel-". */
-var VERSION = "1.0", CACHE = "panel-v" + VERSION;
+var VERSION = "1.1", CACHE = "panel-v" + VERSION;
 var CODIGO = ["css/panel.css", "js/util.js", "js/accesos.js", "js/momentos.js", "js/ciudad.js", "js/cielo.js", "js/github.js", "js/nube.js", "js/estado.js", "js/tablero.js", "js/visor.js", "js/ventanas.js", "js/inicio.js", "js/trabajador-rutina.js"];
 var RUTINA = ["/rutina/js/plan.js", "/rutina/js/datos.js"];
 var BASE = ["./", "manifest.webmanifest", "fonts/anek-latin.woff2", "img/icono.svg", "img/chuta.webp"].concat(CODIGO.map(function (f) { return f + "?v=" + VERSION; }));
+function deNuevo(l) { return l.map(function (u) { return new Request(u, { cache: "reload" }); }); }
 self.addEventListener("install", function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all([c.addAll(BASE), c.addAll(RUTINA).catch(function () { /* se guardan al usarlos */ })]); }).then(function () { return self.skipWaiting(); }));
+  e.waitUntil(caches.open(CACHE).then(function (c) { return Promise.all([c.addAll(deNuevo(BASE)), c.addAll(deNuevo(RUTINA)).catch(function () { /* se guardan al usarlos */ })]); }).then(function () { return self.skipWaiting(); }));
 });
 self.addEventListener("activate", function (e) {
   e.waitUntil(caches.keys().then(function (ks) {

@@ -325,9 +325,11 @@ form { display: grid; gap: 12px; } label { display: grid; gap: 6px; font-size: 1
 /* Las ventanas oscurecen lo de atras: su vidrio va mas lleno para que la letra no pierda contraste. */
 :root[data-motor="css"][data-tono="claro"] .ventana .lente { background: linear-gradient(rgba(255, 255, 255, .84), rgba(255, 255, 255, .78)); }
 :root[data-foto] .mirador::before { opacity: .55; }
-:root[data-motor="css"] .mirador::before { content: ""; position: absolute; z-index: -1; left: -70px; right: -50px; top: 10px; height: 640px; max-height: 92vh; background: radial-gradient(closest-side, var(--cenit), color-mix(in srgb, var(--cenit) 78%, transparent) 60%, transparent); pointer-events: none; }
-:root[data-motor="css"][data-letra="oscura"] .mirador::before { background: radial-gradient(closest-side, rgba(255, 255, 255, .5), rgba(255, 255, 255, .4) 55%, transparent); }
-@media (max-width: 1199px) { :root[data-motor="css"] .mirador { position: relative; } :root[data-motor="css"] .mirador::before { left: -60px; right: -60px; top: -60px; height: 300px; } }
+:root[data-motor="css"] .mirador::before { content: ""; position: absolute; z-index: -1; left: -70px; right: -50px; top: 10px; height: 640px; max-height: 92vh; background: no-repeat 50% 0; background-image: radial-gradient(closest-side, var(--cenit), color-mix(in srgb, var(--cenit) 78%, transparent) 60%, transparent); pointer-events: none; }
+:root[data-motor="css"][data-letra="oscura"] .mirador::before { background-image: radial-gradient(closest-side, rgba(255, 255, 255, .5), rgba(255, 255, 255, .4) 55%, transparent); }
+/* El velo sobresale 60px por cada lado del texto. Lo ancho es la imagen, no la caja, que llega justo al borde
+   de la pantalla: si la caja se saliera, el celular encogeria toda la pagina para que quepa. */
+@media (max-width: 1199px) { :root[data-motor="css"] .mirador { position: relative; } :root[data-motor="css"] .mirador::before { left: calc(var(--lado) * -1); right: calc(var(--lado) * -1); top: -60px; height: 300px; background-size: calc(100% + 120px - var(--lado) * 2) 100%; } }
 :root[data-motor="css"] .lente { background: linear-gradient(rgba(255, 255, 255, .5), rgba(255, 255, 255, .4)); -webkit-backdrop-filter: blur(16px) saturate(1.5); backdrop-filter: blur(16px) saturate(1.5); box-shadow: inset calc(var(--lx) * -2px) calc(var(--ly) * -2px) 1px rgba(255, 255, 255, .9), inset 0 0 0 1px rgba(255, 255, 255, .4), inset 0 0 22px 4px rgba(255, 255, 255, .35); }
 :root[data-motor="css"][data-tono="ahumado"] .lente { background: rgba(22, 20, 48, .62); box-shadow: inset calc(var(--lx) * -1.6px) calc(var(--ly) * -1.6px) 1px var(--lampo), inset 0 0 0 1px rgba(255, 255, 255, .16), inset 0 0 26px 2px rgba(255, 255, 255, .08); }
 @media (prefers-reduced-transparency: reduce) { .lente { background: #eef4fa !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; } :root[data-tono="ahumado"] .lente { background: #1c1c36 !important; } }

@@ -58,6 +58,8 @@ function calculos() {
   prueba("Ordena numeros como numeros y deja lo vacio al final", val(`[10, null, 9, 2].sort(comparar)`) === "[2,9,10,null]");
   prueba("Rango en espanol y el que sigue", val(`(d => [d.rango.nombre, d.rango.siguiente, d.ultima.imagen, d.racha.join("")])(resumirDiamante({ rango: { rango: "Diamond 3", rr: 1, faltan: 99 }, ultima: { id: 1, gano: null, marcador: [12, 12], mapa: "Bind", agente: "KAY/O" } }, { lista: [{ gano: 1 }, { gano: 0 }] }))`) === `["Diamante 3","Ascendente 1","kay-o","DV"]`);
   prueba("En Inmortal ya no hay barra de 100", m(`resumirDiamante({ rango: { rango: "Immortal 2", rr: 130, faltan: -30 } }, null).rango.siguiente`) === null);
+  const igual = (v, subido = 5) => m(`(() => { const t = Date.now(), h = 36e5, r = { subido: new Date(t - ${subido} * h).toISOString() }; return sigueIgual(Object.assign({ subido: r.subido, leido: t - 2 * h, cambios: [], publicacion: { estado: "publicada" } }, ${v}), r); })()`);
+  prueba("Lo guardado de un repo vale solo si nada pudo cambiar", igual("{}") && igual("{ publicacion: null }") && !m("sigueIgual(null, {})") && ["{ subido: 'otra' }", "{ leido: null }", "{ cambios: null }", "{ leido: t - 4.5 * h }", "{ publicacion: { estado: 'fallo' } }", "{ publicacion: { estado: 'publicando' } }"].every(v => !igual(v)) && !igual("{ leido: t - 25 * h }", 90) && igual("{ leido: t - 23 * h }", 90));
   prueba("Hay tinta y vidrio para cualquier hora", m(`Array.from({ length: 96 }, (_, i) => Momentos.en(i / 4)).every(x => x.tinta.c.every(isFinite) && typeof x.claro === "boolean" && x.g.length === 6)`));
 }
 
@@ -68,11 +70,15 @@ async function pantalla(solo) {
     /* Sin WebGL: el cielo real se revisa aparte, aqui importa que todo funcione. */
     await cx.addInitScript(() => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return t === "webgl2" ? null : g.call(this, t, ...a); }; });
     const s = await simular(cx, o.simula || {}); await cx.addInitScript(x => { if (sessionStorage.getItem("ya")) return; sessionStorage.setItem("ya", "1"); for (const k in x) localStorage.setItem(k, JSON.stringify(x[k])); }, Object.assign(o.dentro ? { dentro: o.dentro } : {}, o.local));
-    const p = await cx.newPage(); p.s = s; p.srv = srv; p.on("pageerror", e => errores.push(e.stack.slice(0, 300))); p.on("dialog", d => d.accept());
+    const p = await cx.newPage(); p.s = s; p.srv = srv; p.ancho = ancho; p.on("pageerror", e => errores.push(e.stack.slice(0, 300))); p.on("dialog", d => d.accept());
     p.on("console", m => { if (/error/.test(m.type()) && !/Failed to load resource|ERR_FAILED/.test(m.text())) errores.push(m.text().slice(0, 300)); });
     await p.goto(`${srv.url}/panel/?fecha=2026-12-22&hora=12${o.ancla || ""}`); await p.waitForFunction(o.espera || (() => /despejado|Tormenta|nublado|abierta|internet/.test(document.querySelector("#estado").textContent)), null, { timeout: 12000 }); return p;
   }
-  const txt = (p, s) => p.locator(s).first().innerText(), listo = (p, f, a) => p.waitForFunction(f, a, { timeout: 6000 }).then(() => true, () => false), AMBAS = ["rutina-9572d", "diamante-plus"], DATOS = () => document.querySelectorAll(".cajones b").length >= 6;
+  /* Contra el ancho de la pantalla: en un celular innerWidth crece si algo se sale, y nunca avisaria. */
+  const cabe = p => p.evaluate(w => document.documentElement.scrollWidth <= w, p.ancho);
+  const txt = (p, s) => p.locator(s).first().innerText(), listo = (p, f, a) => p.waitForFunction(f, a, { timeout: 6000 }).then(() => true, () => false), AMBAS = ["rutina-9572d", "diamante-plus"],
+    /* Lo mismo para una pregunta con espera: waitForFunction da por buena cualquier promesa. */
+    hasta = async (p, f) => { for (let i = 0; i < 60; i++) { if (await p.evaluate(f)) return true; await p.waitForTimeout(100); } return false; }, DATOS = () => document.querySelectorAll(".cajones b").length >= 6;
 
   const grupos = {
     async inicio() {
@@ -87,7 +93,8 @@ async function pantalla(solo) {
       prueba("No baja las fotos para contarlas", !p.s.pedidos.some(x => /^GET .*u1.fotos/.test(x)));
       prueba("Nada sale a otros sitios", p.s.fuera.length === 0, p.s.fuera);
       const e = await p.$$eval("a[href]", l => l.map(a => [a.getAttribute("href"), a.target, a.rel])); prueba("Los enlaces de afuera abren aparte y sin dar acceso a esta pagina", e.filter(x => /^https:/.test(x[0])).every(x => x[1] === "_blank" && /noopener/.test(x[2])) && e.length > 35, e.length);
-      prueba("Nada se sale a lo ancho", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const orden = await p.$$eval("#lista-cambios b", l => l.map(x => x.textContent)); prueba("Los cambios van del mas nuevo al mas viejo", orden.join() === "panel,rutina,diamante-plus,chutamipc.github.io", orden);
+      const salidos = []; for (const w of [320, 360, 390, 412, 600, 700, 768, 820, 1024, 1199, 1200, 1366, 1440, 1700, 1920]) { await p.setViewportSize({ width: w, height: 860 }); p.ancho = w; if (!await cabe(p)) salidos.push(w); } prueba("Nada se sale a lo ancho, de 320 a 1920", !salidos.length, salidos);
     },
     async sinSesion() {
       const p = await abrir({ ancho: 390 });
@@ -95,7 +102,8 @@ async function pantalla(solo) {
       prueba("Sin sesion no pide datos, solo prueba el candado", p.s.pedidos.length === 7 && p.s.pedidos.every(x => /^GET .*pageSize=1$/.test(x)) && /Cerradas con llave/.test(await txt(p, "#llave")), p.s.pedidos);
       await p.click("#vivo-rutina button"); prueba("Al entrar aparecen los datos", await listo(p, () => /21\s*sesiones/.test(document.querySelector("#puerta-rutina").innerText) && /Hoy toca/.test(document.querySelector("#vivo-rutina").textContent)));
       await p.click("#vivo-diamante button"); prueba("La segunda base sugiere el mismo correo", await listo(p, () => SDKP.pista && SDKP.pista.login_hint === "prueba@ejemplo.com"));
-      prueba("Cabe en el celular", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth) && await p.evaluate(() => [...document.querySelectorAll("a, button")].filter(x => { const r = x.getBoundingClientRect(); return r.width && !x.closest("dialog, .saltar") && r.height < 43; }).length) === 0, await p.evaluate(() => [...document.querySelectorAll("a, button")].filter(x => { const r = x.getBoundingClientRect(); return r.width && !x.closest("dialog, .saltar") && r.height < 43; }).map(x => x.className + " " + x.getBoundingClientRect().height)));
+      prueba("Cabe en el celular", await cabe(p) && await p.evaluate(() => [...document.querySelectorAll("a, button")].filter(x => { const r = x.getBoundingClientRect(); return r.width && !x.closest("dialog, .saltar") && r.height < 43; }).length) === 0, await p.evaluate(() => [...document.querySelectorAll("a, button")].filter(x => { const r = x.getBoundingClientRect(); return r.width && !x.closest("dialog, .saltar") && r.height < 43; }).map(x => x.className + " " + x.getBoundingClientRect().height)));
+      prueba("El titulo conserva el velo que lo hace legible", await p.evaluate(() => { const s = getComputedStyle(document.querySelector(".mirador"), "::before"); return /^radial-gradient/.test(s.backgroundImage) && parseFloat(s.width) === innerWidth; }));
       const q = await abrir({}); await q.evaluate(() => { globalThis.sinVentanas = true; }); await q.click("#vivo-rutina button"); prueba("Si bloquean la ventana de Google lo explica", await listo(q, () => /bloqueó la ventana/.test(document.querySelector("#aviso").textContent)));
     },
     async sesion() {
@@ -144,7 +152,7 @@ async function pantalla(solo) {
       const l = await abrir({ dentro: AMBAS, espera: DATOS }); await l.evaluate(() => { const f = fetch; globalThis.fetch = async (...a) => { const r = await f(...a); if (/principal/.test(a[0])) await new Promise(ok => { globalThis.soltar = ok; }); return r; }; }); await l.evaluate(() => abrirVisor("rutina", "peso")); await listo(l, () => globalThis.soltar);
       await l.evaluate(async () => { await salir("rutina"); soltar(); await new Promise(ok => setTimeout(ok, 200)); }); prueba("Una respuesta tardia no revive datos de la cuenta anterior", await l.evaluate(() => !visor.memoria.size && !document.querySelector("#visor-cuerpo tr") && !/21/.test(document.querySelector("#puerta-rutina").textContent)));
       const b = await abrir({ dentro: AMBAS, espera: DATOS, ancho: 740, alto: 360 }); await b.evaluate(() => abrirVisor("diamante", "partidas")); await b.waitForSelector("#visor tbody tr"); prueba("En pantallas bajas se llega a la tabla", await b.evaluate(() => { document.querySelector("#visor tbody tr").scrollIntoView(); const r = document.querySelector("#visor tbody tr").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }));
-      const q = await abrir({ dentro: AMBAS, ancho: 390, ancla: "#datos/diamante/rango" }); prueba("Un enlace directo abre su cajon", await listo(q, () => /partidas_total/.test(document.querySelector("#visor-cuerpo").textContent)) && await q.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      const q = await abrir({ dentro: AMBAS, ancho: 390, ancla: "#datos/diamante/rango" }); prueba("Un enlace directo abre su cajon", await listo(q, () => /partidas_total/.test(document.querySelector("#visor-cuerpo").textContent)) && await cabe(q));
       await q.goBack(); prueba("El boton atras cierra la ventana", await listo(q, () => !document.querySelector("dialog[open]")));
     },
     async ventanas() {
@@ -164,6 +172,27 @@ async function pantalla(solo) {
       const baja = await abrir({ ancho: 740, alto: 360 }); await baja.evaluate(() => abrirAgregar()); await baja.fill("#agregar-nombre", "x"); await baja.fill("#agregar-url", "::"); await baja.click('#agregar button[type="submit"]');
       prueba("En pantallas bajas se llega a Guardar", await baja.evaluate(() => { const g = document.querySelector('#agregar button[type="submit"]'); g.scrollIntoView(); const r = g.getBoundingClientRect(), d = document.querySelector("#agregar").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && d.top >= 0; }));
     },
+    async github() {
+      /* GitHub deja 60 consultas por hora y por conexion. */
+      const p = await abrir({}), cuatro = () => document.querySelectorAll("#lista-cambios li").length === 4; await listo(p, cuatro); prueba("La primera vez lee la lista y el detalle de 4 repos", p.s.github.length === 9, p.s.github);
+      const vuelta = async f => { await p.evaluate(f => { const g = JSON.parse(localStorage.getItem("panel-github")), r = g.repos.find(x => x.nombre === "rutina"); g.cuando -= 20 * 6e4; Object.assign(r, f); localStorage.setItem("panel-github", JSON.stringify(g)); }, f || {}); const n = p.s.github.length; await p.evaluate(() => actualizar()); return p.s.github.slice(n); };
+      let l = await vuelta(); prueba("Si nada cambio, la siguiente gasta una sola", l.length === 1 && await p.evaluate(cuatro), l);
+      l = await vuelta({ subido: "2026-12-01T00:00:00Z" }); prueba("Con una subida nueva relee ese repo y nada mas", l.length === 3 && l.slice(1).every(x => /\/rutina\//.test(x)), l);
+      l = await vuelta({ publicacion: { estado: "fallo" } }); prueba("Lo que fallo se vuelve a leer", l.length === 3 && await p.evaluate(() => estado.github.repos.find(x => x.nombre === "rutina").publicacion.estado === "publicada"), l);
+      const q = await abrir({ simula: { sinDetalle: "diamante-plus" } }); await listo(q, () => document.querySelectorAll("#lista-cambios li").length === 3); q.s.sinDetalle = false;
+      const n = q.s.github.length; await q.evaluate(() => { const g = JSON.parse(localStorage.getItem("panel-github")); g.cuando -= 5 * 6e4; localStorage.setItem("panel-github", JSON.stringify(g)); return actualizar(); }); prueba("Si falto un repo, lo pide a los 5 minutos y solo ese", await listo(q, cuatro) && q.s.github.length === n + 3, q.s.github.slice(n));
+    },
+    async actualizacion() {
+      /* Se publica otra version y se vuelve a entrar dentro de los 10 minutos en que el navegador reusa la
+         portada anterior. Va en un navegador aparte: simular respuestas apaga esa memoria. Sin salida a internet. */
+      const b = await chromium.launch({ args: ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] }), cx = await b.newContext(), srv = await dominio(), p = await cx.newPage(), v = /VERSION = "([\d.]+)"/.exec(leer("sw.js"))[1]; p.on("pageerror", e => errores.push(e.stack.slice(0, 300)));
+      await cx.addInitScript(() => { HTMLCanvasElement.prototype.getContext = new Proxy(HTMLCanvasElement.prototype.getContext, { apply: (f, t, a) => a[0] === "webgl2" ? null : Reflect.apply(f, t, a) }); });
+      await p.goto(srv.url + "/panel/"); await hasta(p, () => !!navigator.serviceWorker.controller); srv.version = "9.9"; await p.goto(srv.url + "/"); await p.goto(srv.url + "/panel/");
+      const vista = await p.evaluate(() => new URL(document.querySelector("script[src]").src).search); prueba("Al volver enseguida el navegador aun muestra la portada anterior", vista === "?v=" + v, vista);
+      prueba("La version nueva reemplaza a la anterior", await hasta(p, () => caches.keys().then(l => l.filter(x => x.startsWith("panel-")).join() === "panel-v9.9")), await p.evaluate(() => caches.keys()));
+      const portada = await p.evaluate(async () => { const r = await (await caches.open("panel-v9.9")).match("./"); return r ? (await r.text()).match(/\?v=[\d.]+/g) : []; }); prueba("Y guarda su propia portada, no la que tenia el navegador", portada.length === 13 && portada.every(x => x === "?v=9.9"), portada.slice(0, 2));
+      srv.cerrar(); await cx.setOffline(true); await p.reload().catch(() => 0); prueba("Y abre sin internet", await listo(p, () => /Sin internet/.test(document.querySelector("#estado").textContent) && /v=9.9/.test(document.querySelector("script[src]").src))); await b.close();
+    },
     async cortes() {
       /* Se abre sin red con sesion guardada y la red vuelve: todo se recupera solo. */
       const p = await abrir({ dentro: AMBAS, simula: { sinSdk: true }, espera: () => /Sin conexión con Google/.test(document.querySelector("#puerta-rutina").textContent) });
@@ -179,7 +208,7 @@ async function pantalla(solo) {
     async guardado() {
       const p = await abrir({ ancho: 390, local: { "panel-accesos": [{ nombre: " ", url: "https://a.b" }, { nombre: 5, url: "https://a.b" }, { nombre: "x", url: "foo bar" }, { nombre: "X", url: "javascript:alert(1)" }, null, { nombre: "F".repeat(60), url: "https://" + "largo".repeat(11) + ".southcentralus.cloudapp.azure.com/" }], "panel-github": { cuando: 9e15, repos: [null] } } });
       const g = await listo(p, () => /Tablero nuevo/.test(document.querySelector("#lista-cambios").textContent)); prueba("Datos guardados danados no rompen el panel", /despejado/.test(await txt(p, "#estado")) && await p.locator("#propios li").count() === 1 && g, [await txt(p, "#estado"), await p.locator("#propios li").count(), await txt(p, "#lista-cambios")]);
-      prueba("Un nombre y una direccion larguisimos no ensanchan la pagina", await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector(".quitar").getBoundingClientRect().right < innerWidth));
+      prueba("Un nombre y una direccion larguisimos no ensanchan la pagina", await cabe(p) && await p.evaluate(w => document.querySelector(".quitar").getBoundingClientRect().right < w, p.ancho));
     },
     async sinInternet() {
       const p = await abrir({ sw: true }); await p.evaluate(async () => { await navigator.serviceWorker.ready; const c = await caches.open("diamante-201"); await c.put("/x", new Response("x")); const r = await caches.open("aaa-otra"); await r.put(location.pathname, new Response("COPIA VIEJA", { headers: { "Content-Type": "text/html" } })); }); await listo(p, () => navigator.serviceWorker.controller); { const o = await p.context().newPage(); await o.goto(p.srv.url + "/panel/img/icono-192.png"); await o.close(); } p.srv.cerrar(); p.s.sinRed = true; await p.context().setOffline(true);
