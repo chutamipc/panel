@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="es-EC" data-tono="ahumado" data-motor="css">
+<head>
+<!--
+  Mis nubes: panel personal con los accesos a las paginas, las bases y las consolas.
+  Sin frameworks ni build. Archivos:
+    js/accesos.js     los accesos  <- lo que mas se cambia
+    css/panel.css     diseno
+    js/momentos.js    colores del cielo y del vidrio a cada hora
+    js/ciudad.js      silueta de la ciudad
+    js/cielo.js       cielo y vidrio (WebGL 2, con respaldo en CSS)
+    js/github.js      cambios y publicaciones (API publica)
+    js/nube.js        sesion y lectura de Firebase, solo lectura
+    js/estado.js      revisa todo y lo convierte en el parte del tiempo
+    js/tablero.js     las piezas
+    js/visor.js       ver los datos de las bases
+    js/ventanas.js    vista previa, buscador, agregar acceso y avisos
+    js/inicio.js      arranque
+    js/trabajador-rutina.js   calcula que toca hoy con el codigo de Rutina
+  Al publicar un cambio: subir la version aqui (?v=) y en sw.js (VERSION).
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://www.gstatic.com https://apis.google.com; connect-src 'self' https://api.github.com https://www.githubstatus.com https://status.firebase.google.com https://*.googleapis.com https://www.gstatic.com https://apis.google.com; frame-src 'self' https://rutina-9572d.firebaseapp.com https://diamante-plus.firebaseapp.com https://accounts.google.com https://apis.google.com; img-src 'self' data:; style-src 'self'; font-src 'self'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<meta name="theme-color" content="#0a1533">
+<meta name="description" content="Tus páginas, tus bases de datos y tus consolas en un solo lugar.">
+<title>Mis nubes</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="img/icono.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/icono-180.png">
+<link rel="preload" href="fonts/anek-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/panel.css?v=1.0">
+</head>
+<body>
+<svg class="iconos" aria-hidden="true" focusable="false"><!-- Trazos propios; marcas: Simple Icons (CC0) -->
+<symbol id="i-lupa" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.4"/><path d="m15.4 15.4 5 5"/></symbol>
+<symbol id="i-ojo" viewBox="0 0 24 24"><path d="M2.6 12S6 5.6 12 5.6 21.4 12 21.4 12 18 18.4 12 18.4 2.6 12 2.6 12Z"/><circle cx="12" cy="12" r="2.9"/></symbol>
+<symbol id="i-base" viewBox="0 0 24 24"><ellipse cx="12" cy="5.6" rx="7.4" ry="2.7"/><path d="M4.6 5.6v12.8c0 1.5 3.3 2.7 7.4 2.7s7.4-1.2 7.4-2.7V5.6M4.6 12c0 1.5 3.3 2.7 7.4 2.7s7.4-1.2 7.4-2.7"/></symbol>
+<symbol id="i-codigo" viewBox="0 0 24 24"><path d="M8.2 7.2 3.4 12l4.8 4.8M15.8 7.2l4.8 4.8-4.8 4.8M13.6 4.6l-3.2 14.8"/></symbol>
+<symbol id="i-candado" viewBox="0 0 24 24"><rect x="5" y="10.6" width="14" height="9.9" rx="2.8"/><path d="M8.1 10.6V7.7a3.9 3.9 0 0 1 7.8 0v2.9M12 14.4v2.3"/></symbol>
+<symbol id="i-pagina" viewBox="0 0 24 24"><rect x="3.4" y="4.6" width="17.2" height="14.8" rx="3"/><path d="M3.4 9.2h17.2M6.6 6.9h.01M9 6.9h.01"/></symbol>
+<symbol id="i-antena" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1.7"/><path d="M8.3 15.7a5.3 5.3 0 0 1 0-7.4M15.7 8.3a5.3 5.3 0 0 1 0 7.4M5.5 18.5a9.2 9.2 0 0 1 0-13M18.5 5.5a9.2 9.2 0 0 1 0 13"/></symbol>
+<symbol id="i-usuarios" viewBox="0 0 24 24"><circle cx="9" cy="8.4" r="3.4"/><path d="M2.8 19.4c.6-3.3 3.1-5.1 6.2-5.1s5.6 1.8 6.2 5.1M15.6 5.3a3.3 3.3 0 0 1 0 6.2M17.7 14.7c1.9.7 3.1 2.3 3.5 4.7"/></symbol>
+<symbol id="i-reglas" viewBox="0 0 24 24"><path d="M12 3.2 19.2 6v5.7c0 4.3-3 7.5-7.2 9.1-4.2-1.6-7.2-4.8-7.2-9.1V6Z"/><path d="m8.9 12 2.2 2.2 4.1-4.3"/></symbol>
+<symbol id="i-uso" viewBox="0 0 24 24"><path d="M4.3 17.6a9 9 0 1 1 15.4 0"/><path d="m12 13.6 4-4.6"/><circle cx="12" cy="13.8" r="1.2"/></symbol>
+<symbol id="i-ajustes" viewBox="0 0 24 24"><path d="M3.8 8h8.4M17.4 8h2.8M3.8 16h2.6M11.6 16h8.6"/><circle cx="14.8" cy="8" r="2.5"/><circle cx="9" cy="16" r="2.5"/></symbol>
+<symbol id="i-cambios" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.8v5.7M12 15.5v5.7"/></symbol>
+<symbol id="i-publicar" viewBox="0 0 24 24"><path d="M7.4 18.4H7a4.3 4.3 0 0 1-.4-8.6 5.8 5.8 0 0 1 11.1 1.3 3.7 3.7 0 0 1-.5 7.3h-.6"/><path d="M12 20.6v-7.8M9.2 15.4l2.8-2.8 2.8 2.8"/></symbol>
+<symbol id="i-llave" viewBox="0 0 24 24"><circle cx="8" cy="15.6" r="4.2"/><path d="m11 12.6 8.6-8.6M16 7.6l2.7 2.7M13.3 10.3l1.8 1.8"/></symbol>
+<symbol id="i-mira" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.6"/><path d="M12 2.6v4.6M12 16.8v4.6M2.6 12h4.6M16.8 12h4.6"/></symbol>
+<symbol id="i-mas" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-correo" viewBox="0 0 24 24"><rect x="3.4" y="5.4" width="17.2" height="13.2" rx="2.8"/><path d="m4.6 7.6 7.4 5.6 7.4-5.6"/></symbol>
+<symbol id="i-cerrar" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+<symbol id="i-fuera" viewBox="0 0 24 24"><path d="M9.4 5.4H7.2a2.6 2.6 0 0 0-2.6 2.6v8.8a2.6 2.6 0 0 0 2.6 2.6H16a2.6 2.6 0 0 0 2.6-2.6v-2.2M13.6 4.4h6v6M19.4 4.6 11.4 12.6"/></symbol>
+<symbol id="i-pc" viewBox="0 0 24 24"><rect x="3" y="4.4" width="18" height="12" rx="2.4"/><path d="M8.8 20h6.4M12 16.4V20"/></symbol>
+<symbol id="i-cel" viewBox="0 0 24 24"><rect x="6.8" y="2.8" width="10.4" height="18.4" rx="2.7"/><path d="M10.8 18.2h2.4"/></symbol>
+<symbol id="i-tabla" viewBox="0 0 24 24"><rect x="3.6" y="4.6" width="16.8" height="14.8" rx="2.8"/><path d="M3.6 9.6h16.8M3.6 14.5h16.8M9.4 9.6v9.8"/></symbol>
+<symbol id="i-bien" viewBox="0 0 24 24"><path d="m5 12.6 4.4 4.4L19 7.4"/></symbol>
+<symbol id="i-alto" viewBox="0 0 24 24"><path d="M12 7.4v5.4M12 16.6h.01"/><circle cx="12" cy="12" r="9"/></symbol>
+<symbol id="i-repetir" viewBox="0 0 24 24"><path d="M19.6 12a7.6 7.6 0 1 1-2.3-5.5M19.8 3.6v4.2h-4.2"/></symbol>
+<symbol id="m-github" viewBox="0 0 24 24"><path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+<symbol id="m-firebase" viewBox="0 0 24 24"><path d="M19.455 8.369c-.538-.748-1.778-2.285-3.681-4.569-.826-.991-1.535-1.832-1.884-2.245a146 146 0 0 0-.488-.576l-.207-.245-.113-.133-.022-.032-.01-.005L12.57 0l-.609.488c-1.555 1.246-2.828 2.851-3.681 4.64-.523 1.064-.864 2.105-1.043 3.176-.047.241-.088.489-.121.738-.209-.017-.421-.028-.632-.033-.018-.001-.035-.002-.059-.003a7.46 7.46 0 0 0-2.28.274l-.317.089-.163.286c-.765 1.342-1.198 2.869-1.252 4.416-.07 2.01.477 3.954 1.583 5.625 1.082 1.633 2.61 2.882 4.42 3.611l.236.095.071.025.003-.001a9.59 9.59 0 0 0 2.941.568q.171.006.342.006c1.273 0 2.513-.249 3.69-.742l.008.004.313-.145a9.63 9.63 0 0 0 3.927-3.335c1.01-1.49 1.577-3.234 1.641-5.042.075-2.161-.643-4.304-2.133-6.371m-7.083 6.695c.328 1.244.264 2.44-.191 3.558-1.135-1.12-1.967-2.352-2.475-3.665-.543-1.404-.87-2.74-.974-3.975.48.157.922.366 1.315.622 1.132.737 1.914 1.902 2.325 3.461zm.207 6.022c.482.368.99.712 1.513 1.028-.771.21-1.565.302-2.369.273a8 8 0 0 1-.373-.022c.458-.394.869-.823 1.228-1.279zm1.347-6.431c-.516-1.957-1.527-3.437-3.002-4.398-.647-.421-1.385-.741-2.194-.95.011-.134.026-.268.043-.4.014-.113.03-.216.046-.313.133-.689.332-1.37.589-2.025.099-.25.206-.499.321-.74l.004-.008c.177-.358.376-.719.61-1.105l.092-.152-.003-.001c.544-.851 1.197-1.627 1.942-2.311l.288.341c.672.796 1.304 1.548 1.878 2.237 1.291 1.549 2.966 3.583 3.612 4.48 1.277 1.771 1.893 3.579 1.83 5.375-.049 1.395-.461 2.755-1.195 3.933-.694 1.116-1.661 2.05-2.8 2.708-.636-.318-1.559-.839-2.539-1.599.79-1.575.952-3.28.479-5.072zm-2.575 5.397c-.725.939-1.587 1.55-2.09 1.856-.081-.029-.163-.06-.243-.093l-.065-.026c-1.49-.616-2.747-1.656-3.635-3.01-.907-1.384-1.356-2.993-1.298-4.653.041-1.19.338-2.327.882-3.379.316-.07.638-.114.96-.131l.084-.002c.162-.003.324-.003.478 0 .227.011.454.035.677.07.073 1.513.445 3.145 1.105 4.852.637 1.644 1.694 3.162 3.144 4.515z"/></symbol>
+<symbol id="m-whatsapp" viewBox="0 0 24 24"><path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413Z"/></symbol>
+<symbol id="m-instagram" viewBox="0 0 24 24"><path d="M7.0301.084c-1.2768.0602-2.1487.264-2.911.5634-.7888.3075-1.4575.72-2.1228 1.3877-.6652.6677-1.075 1.3368-1.3802 2.127-.2954.7638-.4956 1.6365-.552 2.914-.0564 1.2775-.0689 1.6882-.0626 4.947.0062 3.2586.0206 3.6671.0825 4.9473.061 1.2765.264 2.1482.5635 2.9107.308.7889.72 1.4573 1.388 2.1228.6679.6655 1.3365 1.0743 2.1285 1.38.7632.295 1.6361.4961 2.9134.552 1.2773.056 1.6884.069 4.9462.0627 3.2578-.0062 3.668-.0207 4.9478-.0814 1.28-.0607 2.147-.2652 2.9098-.5633.7889-.3086 1.4578-.72 2.1228-1.3881.665-.6682 1.0745-1.3378 1.3795-2.1284.2957-.7632.4966-1.636.552-2.9124.056-1.2809.0692-1.6898.063-4.948-.0063-3.2583-.021-3.6668-.0817-4.9465-.0607-1.2797-.264-2.1487-.5633-2.9117-.3084-.7889-.72-1.4568-1.3876-2.1228C21.2982 1.33 20.628.9208 19.8378.6165 19.074.321 18.2017.1197 16.9244.0645 15.6471.0093 15.236-.005 11.977.0014 8.718.0076 8.31.0215 7.0301.0839m.1402 21.6932c-1.17-.0509-1.8053-.2453-2.2287-.408-.5606-.216-.96-.4771-1.3819-.895-.422-.4178-.6811-.8186-.9-1.378-.1644-.4234-.3624-1.058-.4171-2.228-.0595-1.2645-.072-1.6442-.079-4.848-.007-3.2037.0053-3.583.0607-4.848.05-1.169.2456-1.805.408-2.2282.216-.5613.4762-.96.895-1.3816.4188-.4217.8184-.6814 1.3783-.9003.423-.1651 1.0575-.3614 2.227-.4171 1.2655-.06 1.6447-.072 4.848-.079 3.2033-.007 3.5835.005 4.8495.0608 1.169.0508 1.8053.2445 2.228.408.5608.216.96.4754 1.3816.895.4217.4194.6816.8176.9005 1.3787.1653.4217.3617 1.056.4169 2.2263.0602 1.2655.0739 1.645.0796 4.848.0058 3.203-.0055 3.5834-.061 4.848-.051 1.17-.245 1.8055-.408 2.2294-.216.5604-.4763.96-.8954 1.3814-.419.4215-.8181.6811-1.3783.9-.4224.1649-1.0577.3617-2.2262.4174-1.2656.0595-1.6448.072-4.8493.079-3.2045.007-3.5825-.006-4.848-.0608M16.953 5.5864A1.44 1.44 0 1 0 18.39 4.144a1.44 1.44 0 0 0-1.437 1.4424M5.8385 12.012c.0067 3.4032 2.7706 6.1557 6.173 6.1493 3.4026-.0065 6.157-2.7701 6.1506-6.1733-.0065-3.4032-2.771-6.1565-6.174-6.1498-3.403.0067-6.156 2.771-6.1496 6.1738M8 12.0077a4 4 0 1 1 4.008 3.9921A3.9996 3.9996 0 0 1 8 12.0077"/></symbol>
+<symbol id="m-tiktok" viewBox="0 0 24 24"><path d="M12.525.02c1.31-.02 2.61-.01 3.91-.02.08 1.53.63 3.09 1.75 4.17 1.12 1.11 2.7 1.62 4.24 1.79v4.03c-1.44-.05-2.89-.35-4.2-.97-.57-.26-1.1-.59-1.62-.93-.01 2.92.01 5.84-.02 8.75-.08 1.4-.54 2.79-1.35 3.94-1.31 1.92-3.58 3.17-5.91 3.21-1.43.08-2.86-.31-4.08-1.03-2.02-1.19-3.44-3.37-3.65-5.71-.02-.5-.03-1-.01-1.49.18-1.9 1.12-3.72 2.58-4.96 1.66-1.44 3.98-2.13 6.15-1.72.02 1.48-.04 2.96-.04 4.44-.99-.32-2.15-.23-3.02.37-.63.41-1.11 1.04-1.36 1.75-.21.51-.15 1.07-.14 1.61.24 1.64 1.82 3.02 3.5 2.87 1.12-.01 2.19-.66 2.77-1.61.19-.33.4-.67.41-1.06.1-1.79.06-3.57.07-5.36.01-4.03-.01-8.05.02-12.07z"/></symbol>
+<symbol id="m-drive" viewBox="0 0 24 24"><path d="M12.01 1.485c-2.082 0-3.754.02-3.743.047.01.02 1.708 3.001 3.774 6.62l3.76 6.574h3.76c2.081 0 3.753-.02 3.742-.047-.005-.02-1.708-3.001-3.775-6.62l-3.76-6.574zm-4.76 1.73a789.828 789.861 0 0 0-3.63 6.319L0 15.868l1.89 3.298 1.885 3.297 3.62-6.335 3.618-6.33-1.88-3.287C8.1 4.704 7.255 3.22 7.25 3.214zm2.259 12.653-.203.348c-.114.198-.96 1.672-1.88 3.287a423.93 423.948 0 0 1-1.698 2.97c-.01.026 3.24.042 7.222.042h7.244l1.796-3.157c.992-1.734 1.85-3.23 1.906-3.323l.104-.167h-7.249z"/></symbol>
+<symbol id="m-gemini" viewBox="0 0 24 24"><path d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/></symbol>
+<symbol id="m-claude" viewBox="0 0 24 24"><path d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></symbol>
+<symbol id="i-copiar" viewBox="0 0 24 24"><rect x="8.4" y="8.4" width="12" height="12" rx="2.8"/><path d="M15.6 5.6v-.2a2 2 0 0 0-2-2h-8a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h.2"/></symbol>
+</svg>
+<canvas id="cielo" aria-hidden="true"></canvas>
+<a class="saltar" href="#tablero">Ir a tus accesos</a>
+<div class="pagina">
+<header class="mirador">
+  <div class="cabeza"><h1>Mis nubes</h1><button class="redondo solo-cel" type="button" data-buscar aria-label="Buscar un acceso"><svg class="ico" aria-hidden="true"><use href="#i-lupa"/></svg></button></div>
+  <div class="parte" role="status"><p class="cielo-estado" id="estado">Mirando el cielo…</p><p class="cielo-detalle" id="detalle" hidden></p></div>
+  <ul class="revisiones" id="revisiones"></ul>
+  <div class="remedios" id="remedios" hidden></div>
+  <button class="buscador solo-pc" type="button" data-buscar><svg class="ico" aria-hidden="true"><use href="#i-lupa"/></svg><span>Buscar un acceso</span><kbd>Ctrl K</kbd></button>
+</header>
+<main class="tablero" id="tablero" tabindex="-1"></main>
+</div>
+
+<dialog id="visor" class="ventana ventana-grande" aria-labelledby="visor-nombre"><div class="pieza placa" data-vidrio="placa"><div class="dentro">
+  <header class="titulo"><h2 id="visor-nombre" tabindex="-1" autofocus>Ver los datos</h2><button class="redondo" type="button" data-cerrar aria-label="Cerrar"><svg class="ico" aria-hidden="true"><use href="#i-cerrar"/></svg></button></header>
+  <div class="visor">
+    <nav class="lado" aria-label="Bases y cajones"><div class="elegir" id="visor-bases" role="group" aria-label="Base"></div><ul class="cajonera" id="visor-cajones"></ul><div class="cuenta" id="visor-cuenta"></div></nav>
+    <section class="hoja"><div class="hoja-cab"><ol class="camino" id="visor-camino" aria-label="Dónde estás"></ol><div class="hoja-acc" id="visor-acciones"></div></div><p class="datos-doc" id="visor-datos"></p><div class="cuerpo-doc" id="visor-cuerpo"></div></section>
+  </div>
+</div></div></dialog>
+
+<dialog id="vista" class="ventana ventana-grande" aria-labelledby="vista-titulo"><div class="pieza placa" data-vidrio="placa"><div class="dentro">
+  <header class="titulo"><h2 id="vista-titulo" tabindex="-1" autofocus>Cómo se ve</h2><div class="vista-acc"><div class="elegir" id="vista-tamanos" role="group" aria-label="Tamaño"></div><a class="boton lleno" id="vista-abrir" href="#">Abrir</a><button class="redondo" type="button" data-cerrar aria-label="Cerrar"><svg class="ico" aria-hidden="true"><use href="#i-cerrar"/></svg></button></div></header>
+  <div class="vista-zona"><div class="marco" id="vista-marco"></div></div>
+</div></div></dialog>
+
+<dialog id="buscar" class="ventana ventana-alta" aria-label="Buscar un acceso"><div class="pieza placa" data-vidrio="placa"><div class="dentro">
+  <div class="campo"><svg class="ico" aria-hidden="true"><use href="#i-lupa"/></svg><input id="buscar-texto" type="text" placeholder="Reglas, WhatsApp, partidas…" aria-label="Buscar un acceso" role="combobox" aria-expanded="true" aria-controls="buscar-lista" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="go"><button class="redondo" type="button" data-cerrar aria-label="Cerrar"><svg class="ico" aria-hidden="true"><use href="#i-cerrar"/></svg></button></div>
+  <ul class="hallazgos" id="buscar-lista" role="listbox" aria-label="Resultados"></ul><p class="nota nada" id="buscar-nada" role="status" hidden>No hay ningún acceso con ese nombre. Prueba con otra palabra.</p>
+</div></div></dialog>
+
+<dialog id="agregar" class="ventana" aria-labelledby="agregar-titulo"><div class="pieza placa" data-vidrio="placa"><div class="dentro">
+  <header class="titulo"><h2 id="agregar-titulo" tabindex="-1" autofocus>Agregar acceso</h2><button class="redondo" type="button" data-cerrar aria-label="Cerrar"><svg class="ico" aria-hidden="true"><use href="#i-cerrar"/></svg></button></header>
+  <form novalidate><label>Nombre<input id="agregar-nombre" type="text" maxlength="60" autocomplete="off"></label><label>Dirección<input id="agregar-url" type="text" inputmode="url" placeholder="https://" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+  <p class="error" id="agregar-error" role="alert" hidden></p><p class="nota">Se guarda solo en este equipo, no en GitHub.</p>
+  <div class="botonera"><button class="boton lleno" type="submit">Guardar</button><button class="boton" type="button" id="agregar-quitar" hidden>Quitar</button></div></form>
+</div></div></dialog>
+<p class="aviso" id="aviso" role="status" hidden></p>
+
+<script src="js/util.js?v=1.0"></script>
+<script src="js/accesos.js?v=1.0"></script>
+<script src="js/momentos.js?v=1.0"></script>
+<script src="js/ciudad.js?v=1.0"></script>
+<script src="js/cielo.js?v=1.0"></script>
+<script src="js/github.js?v=1.0"></script>
+<script src="js/nube.js?v=1.0"></script>
+<script src="js/estado.js?v=1.0"></script>
+<script src="js/tablero.js?v=1.0"></script>
+<script src="js/visor.js?v=1.0"></script>
+<script src="js/ventanas.js?v=1.0"></script>
+<script src="js/inicio.js?v=1.0"></script>
+</body>
+</html>
