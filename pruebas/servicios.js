@@ -48,11 +48,13 @@ function basesDePrueba(ahora) {
   return { "rutina-9572d": rutina, "diamante-plus": diamante };
 }
 /* Devuelve [estado, cuerpo]. o.abierta = proyecto sin reglas; o.niega = proyecto que rechaza la cuenta;
-   o.falla = codigo de error para todo lo que se lee con sesion. */
+   o.falla = codigo de error para todo lo que se lee con sesion; o.tropiezo = cuantas lecturas fallan antes
+   de volver a la normalidad. */
 function firestore(bases, o, metodo, url, cabeceras, cuerpo) {
   const m = /projects\/([^/]+)\/databases\/\(default\)\/documents\/?([^?]*)/.exec(decodeURIComponent(url.pathname)), [, proy, resto] = m, docs = bases[proy], niega = [403, { error: { code: 403, message: "Missing or insufficient permissions.", status: "PERMISSION_DENIED" } }];
   o.pedidos.push(`${metodo} ${proy} ${resto}${url.search}`);
   if (!cabeceras.authorization) return o.abierta === proy ? [200, { documents: [] }] : niega;
+  if (o.tropiezo > 0) { o.tropiezo--; return [503, { error: { message: "tropiezo simulado" } }]; }
   if (o.falla) return [o.falla, { error: { message: "falla simulada" } }];
   if (cabeceras.authorization !== `Bearer token-${proy}` || o.niega === proy) return niega;
   const armar = (k, masc) => { const v = docs[k], x = masc.length ? Object.fromEntries(Object.entries(v).filter(([c]) => masc.includes(c))) : v; return { name: `projects/${proy}/databases/(default)/documents/${k}`, fields: campos(x), createTime: "2026-11-23T12:00:00Z", updateTime: "2026-12-21T23:00:00Z" }; };

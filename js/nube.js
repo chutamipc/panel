@@ -101,21 +101,24 @@ function errorDeBase(estado, cuerpo) {
 async function pedirBase(base, ruta, cuerpo) {
   /* En esta API, mandar un cuerpo a una coleccion crea un documento. Solo pasan las dos consultas que lo necesitan. */
   if (cuerpo && !/:run(Aggregation)?Query$/.test(ruta)) throw Object.assign(new Error("El panel solo lee"), { codigo: "peticion" });
-  const x = sesionDe(base.id);
-  if (!x.usuario) throw Object.assign(new Error("Sin sesión"), { codigo: "sesion" });
-  for (let intento = 0; ; intento++) {
-    let r;
+  const u = sesionDe(base.id).usuario;
+  if (!u) throw Object.assign(new Error("Sin sesión"), { codigo: "sesion" });
+  for (let renovar = false, tropiezo = false; ;) {
+    let r = null, corte = null;
     try {
-      const token = await x.usuario.getIdToken(intento > 0);
+      const token = await u.getIdToken(renovar);
       r = await fetch(raizRest(base) + ruta, {
         method: cuerpo ? "POST" : "GET", body: cuerpo ? JSON.stringify(cuerpo) : undefined, signal: AbortSignal.timeout(25000),
         cache: "no-store",      /* tus datos no quedan en el disco del navegador al cerrar sesion */
         headers: Object.assign({ Authorization: "Bearer " + token }, cuerpo ? { "Content-Type": "application/json" } : {})
       });
-    } catch (e) { throw Object.assign(new Error("Sin conexión con la base"), { codigo: "sin-red" }); }
+    } catch (e) { corte = e; }
+    /* Un fallo suelto no cuenta: se pide otra vez. Si ya se esperaron 25 segundos, no. */
+    if (!tropiezo && (corte ? corte.name !== "TimeoutError" : r.status >= 500)) { tropiezo = true; await espera(1500); continue; }
+    if (corte) throw Object.assign(new Error("Sin conexión con la base"), { codigo: "sin-red" });
     if (r.ok) return r.json();
     if (r.status === 404) return null;
-    if (r.status === 401 && intento === 0) continue;      /* sesion vencida: se renueva una vez */
+    if (r.status === 401 && !renovar) { renovar = true; continue; }      /* sesion vencida: se renueva una vez */
     throw errorDeBase(r.status, await r.json().catch(() => null));
   }
 }

@@ -106,21 +106,24 @@ async function elegirCajon(id, otraVez) {
   visor.cajon = c.id; visor.crudo = false; pintarLado();
   const pedido = ++visor.pedido;
   if (!x.usuario) { visor.camino = [{ titulo: c.nombre, falta: x.estado !== "cargando", cargando: x.estado === "cargando" }]; visor.doc = null; pintarVisor(); return; }
-  if (otraVez || guardado && Date.now() - guardado.leido > RECIENTE) visor.memoria.delete(clave);
-  if (!visor.memoria.has(clave)) { visor.camino = [{ titulo: c.nombre, cargando: true }]; visor.doc = null; pintarVisor(); }
+  /* Lo viejo se lee de nuevo, pero no se tira hasta tener lo nuevo: puede no haber red. */
+  const sirve = !!guardado && !otraVez && Math.abs(Date.now() - guardado.leido) < RECIENTE;
+  const mostrar = ({ d }) => { visor.doc = d; visor.camino = [{ titulo: c.nombre, valor: d ? c.campo ? (d.datos || {})[c.campo] || {} : d.datos : {}, cajon: c, ver }]; };
+  if (!sirve) { visor.camino = [{ titulo: c.nombre, cargando: true }]; visor.doc = null; pintarVisor(); }
   try {
-    if (!visor.memoria.has(clave)) {
+    if (!sirve) {
       const leido = await leerCajon(b, c, uid);
       /* Si mientras tanto se cerro la sesion o entro otra cuenta, lo leido no se guarda ni se muestra. */
       if (!sesionDe(b.id).usuario || sesionDe(b.id).usuario.uid !== uid) return;
       visor.memoria.set(clave, { leido: Date.now(), d: leido });
     }
     if (pedido !== visor.pedido) return;
-    const d = visor.memoria.get(clave).d;
-    visor.doc = d; visor.camino = [{ titulo: c.nombre, valor: d ? c.campo ? (d.datos || {})[c.campo] || {} : d.datos : {}, cajon: c, ver }];
+    mostrar(visor.memoria.get(clave));
   } catch (e) {
     if (pedido !== visor.pedido) return;
-    visor.doc = null; visor.camino = [{ titulo: c.nombre, error: explicarError(e.codigo) }];
+    const viejo = e.codigo === "sin-red" ? visor.memoria.get(clave) : null;
+    if (viejo) { mostrar(viejo); avisar("Sin conexión. Esto se leyó " + haceCuanto(viejo.leido, Date.now()) + "."); }
+    else { visor.doc = null; visor.camino = [{ titulo: c.nombre, error: explicarError(e.codigo) }]; }
   }
   pintarVisor();
 }
@@ -197,7 +200,8 @@ function dibujarVisor(alPrincipio) {
   else if (visor.crudo) { const t = JSON.stringify(paso.valor, null, 2); dentro = h("pre", { tabindex: 0 }, t.length > 200000 ? t.slice(0, 200000) + "\n… (sigue: usa Copiar para tenerlo completo)" : t); }
   else dentro = [paso.foto && /^data:image\//.test(paso.foto) ? h("img", { class: "foto", src: paso.foto, alt: "Foto de " + paso.titulo }) : null, dibujarForma(formaDe(paso.valor), paso)];
   poner(cuerpo, dentro);
-  if (alPrincipio) { cuerpo.scrollTop = 0; cuerpo.scrollLeft = 0; }
+  /* En pantallas bajas lo que se desplaza es la ventana entera. */
+  if (alPrincipio) { cuerpo.scrollTop = 0; cuerpo.scrollLeft = 0; cuerpo.closest(".dentro").scrollTop = 0; }
   ubicarTabla(cuerpo, verDe(paso));
 }
 /* Donde quedo la tabla: se anota justo antes de volver a dibujarla... */

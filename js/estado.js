@@ -7,8 +7,10 @@
    - bases: cuantos datos hay en cada una y cuando cambiaron.
    - raspberry: ultima vez que reviso si habia partidas.
    - servicios: avisos oficiales de GitHub y de Google (Firestore).
-   - sinCalculo: hay datos de Rutina, pero no se pudo calcular que toca. */
-const estado = { enLinea: navigator.onLine !== false, paginas: {}, candados: {}, rutina: null, diamante: null, bases: {}, raspberry: null, github: null, servicios: {}, sinCalculo: false };
+   - sinCalculo: hay datos de Rutina, pero no se pudo calcular que toca.
+   - cortes: cuantas veces se fue la red. Lo que se estaba preguntando durante un corte se descarta:
+     puede terminar despues de la vuelta siguiente y pisar lo bueno con sus fallos. */
+const estado = { enLinea: navigator.onLine !== false, paginas: {}, candados: {}, rutina: null, diamante: null, bases: {}, raspberry: null, github: null, servicios: {}, sinCalculo: false, cortes: 0 };
 const RASPBERRY = { aviso: 40, grave: 180 };      /* minutos sin revisar, los mismos que usa Diamante+ */
 
 /* ---------- Paginas y candados ---------- */
@@ -24,18 +26,23 @@ async function preguntarPagina(url) {
 }
 /* Un fallo suelto no es una caida: se pregunta dos veces antes de decirlo. Se
    recuerda desde cuando falla para poder decirlo la proxima vez. */
-async function revisarPaginas() {
-  const r = await Promise.all(ACCESOS.apps.map(async a => { const x = await preguntarPagina(a.url); if (x.ok) return x; await espera(1500); return preguntarPagina(a.url); }));
-  if (navigator.onLine === false) return;                  /* se corto la red en medio: no dice nada de las paginas */
-  /* Si ninguna contesto nada, lo mas probable es que falle la red de aqui: no se anota una caida nueva. */
-  const antes = leerCopia("panel-caidas") || {}, caidas = {}, hayRed = r.some(x => x.codigo);
+async function revisarPaginas(candados) {
+  const cortes = estado.cortes, r = await Promise.all(ACCESOS.apps.map(async a => { const x = await preguntarPagina(a.url); if (x.ok) return x; await espera(1500); return preguntarPagina(a.url); }));
+  /* Con algun fallo se espera tambien a las bases: si ellas contestan hay internet, y el problema es de las paginas. */
+  if (r.some(x => !x.ok)) await candados;
+  if (navigator.onLine === false || cortes !== estado.cortes) return;
+  /* Si no contesto nadie, lo mas probable es que falle la red de aqui: no se anota una caida nueva. */
+  const antes = leerCopia("panel-caidas") || {}, caidas = {}, hayRed = r.some(x => x.codigo) || ACCESOS.bases.some(b => ["cerrada", "abierta"].includes(estado.candados[b.id]));
   ACCESOS.apps.forEach((a, i) => {
     if (!r[i].ok && (hayRed || antes[a.id])) caidas[a.id] = antes[a.id] || Date.now();
     estado.paginas[a.id] = Object.assign(r[i], { desde: caidas[a.id] || null });
   });
   guardarCopia("panel-caidas", caidas);
 }
-const revisarCandados = () => Promise.all(ACCESOS.bases.map(async b => { estado.candados[b.id] = await probarCandado(b); }));
+function revisarCandados() {
+  const cortes = estado.cortes;
+  return Promise.all(ACCESOS.bases.map(async b => { const x = await probarCandado(b); if (cortes === estado.cortes) estado.candados[b.id] = x; }));
+}
 
 /* ---------- Servicios de los que depende todo ---------- */
 
@@ -54,7 +61,7 @@ function leerEstadoGoogle(lista) {
 async function revisarServicios(forzar) {
   const fallan = ACCESOS.bases.some(b => estado.candados[b.id] === "sin-respuesta" || (estado.bases[b.id] || {}).error);
   const leer = async (id, url, cada, traducir) => {
-    if (!forzar && estado.servicios[id] && Date.now() - estado.servicios[id].leido < cada * 60000) return;
+    if (!forzar && estado.servicios[id] && Math.abs(Date.now() - estado.servicios[id].leido) < cada * 60000) return;
     try { const r = await fetch(url, { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.timeout(12000) }); if (r.ok) estado.servicios[id] = Object.assign(traducir(await r.json()), { leido: Date.now() }); }
     catch (e) { /* sin dato: lo anterior vale hasta que caduque */ }
   };
@@ -157,10 +164,10 @@ const LECTORES = {
 async function leerBase(id) {
   const x = sesionDe(id);
   if (!x.usuario) return;
-  const quien = x.usuario;
+  const quien = x.usuario, cortes = estado.cortes;
   try { await LECTORES[id](baseDe(id), quien.uid, () => sesionDe(id).usuario === quien); }
   catch (e) {
-    if (sesionDe(id).usuario !== quien) return;
+    if (sesionDe(id).usuario !== quien || e.codigo === "sin-red" && cortes !== estado.cortes) return;
     /* Los errores de la base traen codigo. Sin codigo, contesto bien pero no se entendio lo que mando. */
     if (!e.codigo) console.warn("No se entienden los datos de " + id, e);
     estado.bases[id] = Object.assign({}, estado.bases[id], { error: e.codigo || "formato" });
@@ -189,7 +196,8 @@ function parteDelTiempo(e, ahora) {
      la lectura y no la Raspberry. Una lectura de hace mas de 10 minutos no se usa. */
   const leido = e.raspberry && e.raspberry.leido || ahora, fresca = Math.abs(ahora - leido) < 600000, real = ahora + reloj.desfase;
   const min = fresca && e.raspberry && e.raspberry.revisado ? Math.max(0, (leido + reloj.desfase - new Date(e.raspberry.revisado)) / 60000) : null, callada = min !== null && min > RASPBERRY.aviso, sinDatos = fresca && !callada && e.raspberry && e.raspberry.estado && e.raspberry.estado !== "ok";
-  const falla = (e.github && !e.github.copia && e.github.repos || []).find(r => r.publicacion && r.publicacion.estado === "fallo"), github = avisoDe(e, "github", ahora), google = avisoDe(e, "google", ahora);
+  /* Una copia reciente todavia sirve: con una publicacion fallida se pregunta seguido y GitHub puede quedarse sin cupo. */
+  const falla = (e.github && (!e.github.copia || ahora - e.github.cuando < 3600000) && e.github.repos || []).find(r => r.publicacion && r.publicacion.estado === "fallo"), github = avisoDe(e, "github", ahora), google = avisoDe(e, "google", ahora);
   const cuantas = (n, una, varias) => n === 1 ? una : varias;
   /* Si no contesta nada de nada, ni GitHub ni Firebase, lo que falla es la red de aqui. */
   const sinRed = !e.enLinea || caidas.length === apps.length && caidas.every(a => !e.paginas[a.id].codigo) && mudas.length === bases.length;
@@ -222,8 +230,11 @@ function parteDelTiempo(e, ahora) {
   const oficial = google && !google.ok ? { texto: " Google avisa de problemas en " + google.que + (google.donde ? ", " + google.donde : "") + ": puede no depender de ti.", boton: { icono: "i-fuera", texto: "Ver el aviso oficial", url: "https://status.cloud.google.com/" } } : null;
   if (mudas.length) return dia("aviso", "Cielo nublado", "La base de " + mudas.map(b => b.nombre).join(" y la de ") + " no contestó." + (oficial ? oficial.texto : " Puede ser tu red o Firebase."), [probar].concat(oficial ? oficial.boton : []), mudas[0].id);
   if (rotas.length) {
-    const b = rotas[0], x = errorDe(b), consola = { cuota: ["i-uso", "Ver el uso", "/firestore/usage"], permiso: ["i-reglas", "Ver las reglas", "/firestore/rules"] }[x], suya = oficial && (x === "servidor" || x === "sin-red") ? oficial : null;
-    return dia("aviso", "Cielo nublado", "No se pueden leer los datos de " + rotas.map(y => y.nombre).join(" ni de ") + ". " + explicarError(x) + (suya ? suya.texto : ""), [probar].concat(consola ? { icono: consola[0], texto: consola[1], url: FIREBASE + b.proyecto + consola[2] } : [], suya ? suya.boton : []), b.id);
+    /* Cada base puede fallar por algo distinto: se dice el motivo de cada una. */
+    const motivos = [...new Set(rotas.map(errorDe))], CONSOLA = { cuota: ["i-uso", "Ver el uso", "/firestore/usage"], permiso: ["i-reglas", "Ver las reglas", "/firestore/rules"] };
+    const texto = motivos.length > 1 ? rotas.map(b => b.nombre + ": " + explicarError(errorDe(b))).join(" ") : rotas.map(b => b.nombre).join(" ni de ") + ". " + explicarError(motivos[0]);
+    const botones = motivos.filter(x => CONSOLA[x]).map(x => ({ icono: CONSOLA[x][0], texto: CONSOLA[x][1], url: FIREBASE + rotas.find(b => errorDe(b) === x).proyecto + CONSOLA[x][2] })), suya = oficial && motivos.some(x => x === "servidor" || x === "sin-red") ? oficial : null;
+    return dia("aviso", "Cielo nublado", (motivos.length > 1 ? "No se pueden leer tus datos. " : "No se pueden leer los datos de ") + texto + (suya ? suya.texto : ""), [probar].concat(botones, suya ? suya.boton : []), rotas[0].id);
   }
   if (falla) return dia("aviso", "Cielo nublado", "La última publicación de " + falla.nombre + " falló" + (falla.publicacion.cuando ? " " + haceCuanto(falla.publicacion.cuando, real) : "") + ". Sigue en línea la versión anterior.", [{ icono: "i-publicar", texto: "Ver el error", url: falla.publicacion.url }, probar], (apps.find(a => a.repo === falla.nombre) || {}).id);
   if (callada) return dia("aviso", "Cielo nublado", "La Raspberry no revisa desde " + haceCuanto(e.raspberry.revisado, real) + ". " + (min > RASPBERRY.grave ? "Mira que esté encendida y con internet." : "Lo último de Diamante+ puede estar viejo."), [probar], "diamante");

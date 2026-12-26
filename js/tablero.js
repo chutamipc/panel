@@ -35,6 +35,8 @@ function armarTablero() {
     pieza("placa", "cambios", "cambios", h("div", { class: "dentro" }, cabecera("Últimos cambios"), h("div", { id: "lista-cambios" }))),
     pieza("placa", "github", "consola github", h("div", { class: "dentro" }, cabecera("GitHub", "m-github", h("p", { class: "llave", id: "salud-github" })), h("div", { id: "repos" }))));
   pintarRutina(); pintarDiamante(); pintarChuta(); pintarBases(); pintarGithub(); pintarPropios(); pintarServicios();
+  /* En PC la columna del texto queda fija. Si con un aviso largo no cabe en la pantalla, el CSS usa su alto para dejar correr lo que falta. */
+  const m = $(".mirador"); new ResizeObserver(() => m.style.setProperty("--alto", m.offsetHeight + "px")).observe(m);
 }
 
 /* ---------- Mi rutina ---------- */
@@ -56,7 +58,7 @@ function pintarRutina() {
   }
   const t = r.hoy, titulo = t.estado === "hecha" ? t.nombre + ", hecha hoy" : t.estado === "descanso" ? "Hoy descansas" : t.estado === "completa" ? "Semana completa" : t.estado === "a-medias" ? t.nombre + ", a medias" : "Hoy toca " + t.nombre;
   /* Con sesion lo normal es que venga de la nube; si no se pudo leer, se dice de donde sale. */
-  const deAqui = r.local && sesionDe("rutina").usuario ? ", según este equipo" : "";
+  const sinNube = !estado.enLinea || estado.sinCalculo || (estado.bases.rutina || {}).error, deAqui = r.local && sinNube && sesionDe("rutina").usuario ? ", según este equipo" : "";
   const como = { hecha: "hecha", hoy: "toca hoy", salta: "se salta esta semana", pendiente: "pendiente" };
   poner(caja, h("p", { class: "vivo" }, titulo),
     h("p", { class: "nota" }, t.estado === "a-medias" ? plural(t.anotadas, "serie anotada", "series anotadas") + " sin guardar" : r.hechas + " de " + r.semana.length + " sesiones esta semana" + deAqui),

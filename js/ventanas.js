@@ -13,8 +13,10 @@ function abrirVentana(id, ancla) {
   /* Con una ventana abierta desaparece la barra de desplazamiento: se deja su hueco para que la pagina no salte de lado. */
   if (!raiz.classList.contains("con-ventana")) raiz.style.setProperty("--barra", innerWidth - raiz.clientWidth + "px");
   v.showModal(); raiz.classList.add("con-ventana");
-  if (history.state && history.state.ventana) history.replaceState({ ventana: id }, "", ancla || "#" + id);
-  else { entradaAnterior = self.navigation && navigation.currentEntry ? navigation.currentEntry.key : null; history.pushState({ ventana: id }, "", ancla || "#" + id); }
+  const habia = !!(history.state && history.state.ventana), nav = self.navigation && navigation.currentEntry ? navigation : null;
+  if (!habia) entradaAnterior = nav && nav.currentEntry.key;
+  else if (!entradaAnterior && nav) { const a = nav.entries()[nav.currentEntry.index - 1]; entradaAnterior = a ? a.key : null; }      /* se recargo con la ventana abierta: es la de justo antes */
+  history[habia ? "replaceState" : "pushState"]({ ventana: id }, "", ancla || "#" + id);
   Cielo.pedir();
 }
 function salirDelHistorial(id) {
@@ -78,10 +80,17 @@ function abrirVista(id, tamano) {
   abrirVentana("vista", "#ver/" + id);
   $("#vista-titulo").textContent = vista.app.nombre; $("#vista-abrir").href = vista.app.url;
   const f = h("iframe", { src: vista.app.url, title: "Vista previa de " + vista.app.nombre });
-  /* Con el foco adentro, Escape le llega a esa pagina y no a esta. Si ella tiene su propia ventana abierta, es para ella. */
+  /* Con el foco adentro, Escape le llega a esa pagina y no a esta. Si ella reacciona (cierra una ventana o un menu suyo)
+     era para ella; si no cambia nada, cierra la vista previa. */
   f.addEventListener("load", () => {
-    try { f.contentWindow.addEventListener("keydown", ev => { if (ev.key === "Escape" && !ev.defaultPrevented && !f.contentDocument.querySelector("dialog[open]")) $("#vista").close(); }); }
-    catch (e) { /* se fue a otro sitio */ }
+    try {
+      const doc = f.contentDocument;
+      f.contentWindow.addEventListener("keydown", ev => {
+        if (ev.key !== "Escape") return;
+        let suya = !!doc.querySelector("dialog[open]"); const vigia = new MutationObserver(() => { suya = true; }); vigia.observe(doc, { subtree: true, childList: true, attributes: true });
+        setTimeout(() => { suya = suya || ev.defaultPrevented || vigia.takeRecords().length > 0; vigia.disconnect(); if (!suya) $("#vista").close(); }, 0);
+      }, true);
+    } catch (e) { /* se fue a otro sitio */ }
   });
   $("#vista-marco").replaceChildren(f);
   ajustarVista();

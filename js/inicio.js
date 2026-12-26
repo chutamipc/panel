@@ -25,15 +25,16 @@ async function actualizar(forzar) {
   const volvio = !estado.enLinea; ultimaVuelta = Date.now(); estado.enLinea = navigator.onLine !== false;
   if (!estado.enLinea) {
     /* Sin red nadie esta comprobando nada: no se deja en pantalla lo que se sabia antes como si fuera de ahora. */
-    estado.paginas = {}; estado.candados = {}; estado.servicios = {}; const g = copiaGithub(); if (g) estado.github = Object.assign({}, g, { copia: true });
+    estado.cortes++; estado.paginas = {}; estado.candados = {}; estado.servicios = {}; const g = copiaGithub(); if (g) estado.github = Object.assign({}, g, { copia: true });
     pintarBases(); pintarServicios(); pintarGithub(); pintarCielo(mostrarTodo()); await cuidar(resumenLocal()); return;
   }
   /* Tras un corte no se saca ninguna conclusion con lo que se sabia antes. */
   if (volvio) { estado.paginas = {}; estado.candados = {}; }
+  if (volvio || cielo.parte === "neblina") for (const b of Object.values(estado.bases)) if (b.error === "sin-red") delete b.error;
   if (cielo.abierto && !nube.cargando) cargarNube().catch(() => { /* sigue sin red: se intenta en la proxima vuelta */ });
-  const listo = () => { pintarCielo(mostrarTodo()); };
+  const listo = () => { pintarCielo(mostrarTodo()); }, candados = revisarCandados().then(pintarBases);
   await Promise.all([
-    Promise.all([revisarPaginas(), revisarCandados().then(pintarBases)]).then(listo),
+    Promise.all([revisarPaginas(candados), candados]).then(listo),
     revisarServicios(forzar === true).then(() => { pintarServicios(); listo(); }),
     leerGithub(ACCESOS.usuario, reposFijos(), forzar === true).catch(() => ({ error: true, repos: [] })).then(g => { estado.github = g; pintarGithub(); listo(); }),
     Promise.all(ACCESOS.bases.map(b => sesionDe(b.id).usuario ? alLeerBase(b.id) : null)), sesionDe("rutina").usuario ? null : resumenLocal()
@@ -79,15 +80,16 @@ async function arrancar() {
     limpiarEquipo(id);
     vaciarVisor(id); delete estado.bases[id]; if ($("#visor").open && visor.base === id) { pintarLado(); elegirCajon(visor.cajon); }
     if (id === "diamante") { estado.raspberry = null; estado.diamante = null; pintarDiamante(); } else resumenLocal();
-    pintarBases(); mostrarTodo();
+    pintarBases(); pintarCielo(mostrarTodo());
   };
   const primera = cuidar(actualizar());
   /* El primer cielo espera un momento a saber como esta todo, para no pintarlo dos veces. */
   await Promise.race([Promise.all([primera, document.fonts.ready]), new Promise(listo => setTimeout(listo, 900))]);
   cielo.abierto = true; pintarCielo(parteDelTiempo(estado));
   cargarNube().catch(() => { /* sin red: las tarjetas ya lo dicen */ });
-  const ancla = location.hash.slice(1);
-  if (ancla) { history.replaceState(null, "", location.pathname + location.search); abrirDesdeAncla(ancla); }
+  /* Si se recargo con una ventana abierta, se usa la misma entrada del historial; si se llego con un enlace, una nueva. */
+  const ancla = location.hash.slice(1), limpia = () => history.replaceState(null, "", location.pathname + location.search);
+  if (ancla) { if (!(history.state && history.state.ventana)) limpia(); abrirDesdeAncla(ancla); if (!$("dialog[open]")) limpia(); }
 
   addEventListener("online", () => actualizar()); addEventListener("offline", () => actualizar());
   /* Al volver a la pagina, o cada 5 minutos si esta a la vista, se revisa de nuevo. Si algo esta caido, cada minuto:

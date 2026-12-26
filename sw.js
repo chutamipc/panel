@@ -9,7 +9,7 @@
      cada archivo 10 minutos y se podria guardar la portada anterior.
    - Las caches son de todo el dominio: solo se lee la propia y solo se borran las que
      empiezan por "panel-". */
-var VERSION = "1.2", CACHE = "panel-v" + VERSION;
+var VERSION = "1.3", CACHE = "panel-v" + VERSION;
 var CODIGO = ["css/panel.css", "js/util.js", "js/accesos.js", "js/momentos.js", "js/ciudad.js", "js/cielo.js", "js/github.js", "js/nube.js", "js/estado.js", "js/tablero.js", "js/visor.js", "js/ventanas.js", "js/inicio.js", "js/trabajador-rutina.js"];
 var RUTINA = ["/rutina/js/plan.js", "/rutina/js/datos.js"];
 var BASE = ["./", "manifest.webmanifest", "fonts/anek-latin.woff2", "img/icono.svg", "img/chuta.webp"].concat(CODIGO.map(function (f) { return f + "?v=" + VERSION; }));

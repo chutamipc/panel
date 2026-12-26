@@ -274,15 +274,10 @@ void main(){
   const mul = (a, k) => a.map(v => v * k), col = v => v.c, fz = v => mul(v[0].c, v[1]);
   const norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
   const L = h => Momentos.lin(h);
-  /* En PC el sol de la tarde baja por el espacio libre entre el texto y las piezas, para no quedar detras de las letras. */
-  function bajadaDelSol(W) {
-    const a = document.querySelector(".mirador"), b = document.querySelector("#tablero"), x = a && b ? (a.getBoundingClientRect().right + b.getBoundingClientRect().left) / 2 / W : 0;
-    return x > .15 && x < .45 ? x : .33;
-  }
   /* composicion por tamaño de pantalla: donde cae el horizonte, por donde sale y se pone el sol, las cupulas y las torres de nube */
   function encuadre(W, H) {
     const pc = W >= 1200;
-    return pc ? { horizonte: H - 118, U: 900, ancla: Math.max(214, W * .152), k: .74, solX: [.90, bajadaDelSol(W)], lunaX: Math.max(330, W * .235), lunaY: H - 372, claro: [-.62, .60, .40, .36], texto: [W * .148, 316, 180, 100],
+    return pc ? { horizonte: H - 118, U: 900, ancla: Math.max(214, W * .152), k: .74, solX: [.90, .118], lunaX: Math.max(330, W * .235), lunaY: H - 372, claro: [-.62, .60, .40, .36], texto: [W * .148, 316, 180, 100],
         torres: [[.10, 13, 2.5, .74], [.30, 11, 2.7, .98], [.52, 12.5, 2.6, .86], [.73, 11, 2.2, .66], [-.43, 24, 2.7, .52], [-.72, 30, 3.2, .42], [-.17, 21, 2.0, .5]] }
       : { horizonte: H - 50, U: 660, ancla: W * .40, k: .45, solX: [.84, .885], lunaX: W * .885, lunaY: 114, claro: [-.12, 1.02, .30, .16], texto: [W * .42, 84, W * .38, 50],
         torres: [[.13, 13, 2.2, .74], [-.17, 16, 2.4, .6], [.27, 19, 2.6, .58], [-.02, 24, 2.7, .5], [.26, 7.2, .8, .56], [0, 0, 1, 0], [0, 0, 1, 0]] };
@@ -296,6 +291,8 @@ void main(){
   }
   /* Cuanto hay del centro del disco a la letra o el boton mas cercano de la cabecera. */
   function lejosDeLetras(x, y) {
+    /* En el celular la cabecera se va con la pagina y el cielo no: se mide como si la pagina estuviera arriba. */
+    if (getComputedStyle(document.querySelector(".mirador")).position !== "sticky") y -= scrollY;
     return Math.min(1e4, ...[...document.querySelectorAll(".mirador h1, .cielo-estado, .cielo-detalle, .revisiones li, .remedios .boton, .mirador [data-buscar]")].map(el => {
       const g = document.createRange(); g.selectNodeContents(el); const c = el.matches("button, a") ? el.getBoundingClientRect() : g.getBoundingClientRect();
       return c.width ? Math.hypot(Math.max(c.left - x, 0, x - c.right), Math.max(c.top - y, 0, y - c.bottom)) : 1e4;
@@ -305,7 +302,17 @@ void main(){
     const m = Momentos.en(hora), k = CLIMAS[clima] || CLIMAS.bien, E = encuadre(vista.w, vista.h); const frac = (hora - SALE) / (SEPONE - SALE);
     const deDia = hora > SALE - .55 && hora < SEPONE + .35; const cs = Math.cos(Math.PI * Math.min(1.03, Math.max(-.05, frac))); const alt = Math.sin(Math.PI * frac) * ALTO_MAX;
     let sx, sy, luna = [0, 0, 1];
-    if (deDia) { sx = vista.w * (cs > 0 ? .5 + (E.solX[0] - .5) * cs : .5 + (.5 - E.solX[1]) * cs); sy = E.horizonte - E.U * 1.6 * Math.tan(rad(Math.max(-4, Math.min(alt, 80)))); }
+    if (deDia) {
+      const tarde = donde => vista.w * (.5 + (.5 - donde) * cs);
+      sx = cs > 0 ? vista.w * (.5 + (E.solX[0] - .5) * cs) : tarde(E.solX[1]); sy = E.horizonte - E.U * 1.6 * Math.tan(rad(Math.max(-4, Math.min(alt, 80))));
+      /* En PC, mientras esta a la altura del texto, baja por el hueco entre la columna y las piezas. Mas abajo se corre
+         hacia las cupulas, donde los cerros son bajos y se lo ve ponerse. */
+      const texto = cajaTexto(), piezas = document.querySelector("#tablero");
+      if (cs < 0 && vista.w >= 1200 && texto && piezas) {
+        const borde = piezas.getBoundingClientRect().left, q = Math.min(1, Math.max(0, (sy - texto[1] - texto[3] - m.radio) / 130)), s = q * q * (3 - 2 * q);
+        sx = tarde(Math.min((texto[0] + texto[2] + borde) / 2, borde - m.radio - 4) / vista.w) * (1 - s) + sx * s;
+      }
+    }
     else { sx = E.lunaX; sy = E.lunaY; luna = [1, faseLunar(fecha), 1]; }
     /* direccion de la luz sobre las nubes: algo mas lateral que la real, para que tengan volumen */
     const u = (sx - vista.w / 2) / E.U, v = (E.horizonte - sy) / E.U; const alto = Math.min(1, Math.max(0, alt / 45));
