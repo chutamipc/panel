@@ -41,8 +41,10 @@ function armarTablero() {
 
 /* Mientras no hay datos de la app: que es, y como verlos. */
 function sinDatos(id, que, tuyo) {
-  const x = sesionDe(id), leyendo = x.estado === "dentro" && !(estado.bases[id] || {}).error;
-  return [h("p", { class: "vivo" }, que), h("p", { class: "nota" }, x.estado === "cargando" ? "Buscando tu sesión…" : leyendo ? "Leyendo " + tuyo + "…" : x.estado === "dentro" ? explicarError(estado.bases[id].error) : "Entra para ver aquí " + tuyo + "."),
+  const x = sesionDe(id), d = estado.bases[id], falta = id === "rutina" && estado.sinCalculo;
+  const texto = falta ? "No se pudo calcular qué toca hoy. Ábrela para verlo." : x.estado === "cargando" ? "Buscando tu sesión…" : x.estado !== "dentro" ? "Entra para ver aquí " + tuyo + "."
+    : d && d.error ? explicarError(d.error) : d ? "Todavía no hay datos." : "Leyendo " + tuyo + "…";
+  return [h("p", { class: "vivo" }, que), h("p", { class: "nota" }, texto),
     x.estado === "fuera" ? h("button", { class: "boton", type: "button", onclick: ev => entrarEn(id, ev.currentTarget) }, icono("i-llave"), "Entrar con Google", lector(" en " + baseDe(id).nombre)) : null];
 }
 const COLOR_DISCO = { pierna: "#e5484d", torso: "#3e7bfa", brazos: "#b88a12", neutro: "#76808d" };
@@ -53,13 +55,15 @@ function pintarRutina() {
     disco.hidden = true; return;
   }
   const t = r.hoy, titulo = t.estado === "hecha" ? t.nombre + ", hecha hoy" : t.estado === "descanso" ? "Hoy descansas" : t.estado === "completa" ? "Semana completa" : t.estado === "a-medias" ? t.nombre + ", a medias" : "Hoy toca " + t.nombre;
+  /* Con sesion lo normal es que venga de la nube; si no se pudo leer, se dice de donde sale. */
+  const deAqui = r.local && sesionDe("rutina").usuario ? ", según este equipo" : "";
   const como = { hecha: "hecha", hoy: "toca hoy", salta: "se salta esta semana", pendiente: "pendiente" };
   poner(caja, h("p", { class: "vivo" }, titulo),
-    h("p", { class: "nota" }, t.estado === "a-medias" ? plural(t.anotadas, "serie anotada", "series anotadas") + " sin guardar" : r.hechas + " de " + r.semana.length + " sesiones esta semana"),
+    h("p", { class: "nota" }, t.estado === "a-medias" ? plural(t.anotadas, "serie anotada", "series anotadas") + " sin guardar" : r.hechas + " de " + r.semana.length + " sesiones esta semana" + deAqui),
     h("ol", { class: "barra", "aria-label": "Sesiones de la semana" }, r.semana.map(x => h("li", { class: x.tipo + " " + x.estado }, h("i", { "aria-hidden": "true" }), h("span", {}, x.corto, lector(", " + como[x.estado]))))),
     h("p", { class: "nota fase" }, r.fase.nombre + (r.fase.quedan ? r.fase.quedan === 1 ? ", último día" : ", quedan " + r.fase.quedan + " días" : "")));
   const corta = (r.semana.find(x => x.estado === "hoy") || r.sesiones.find(x => x.nombre === t.nombre) || {}).corto;
-  dibujarDisco(disco, t.estado === "descanso" ? "Descanso" : t.estado === "completa" ? "Semana completa" : corta || "Mi rutina", t.estado === "hecha" ? "Hecha" : t.series ? t.series + " series" : r.hechas + " de " + r.semana.length, COLOR_DISCO[t.tipo] || COLOR_DISCO.neutro);
+  dibujarDisco(disco, t.estado === "descanso" ? "Descanso" : t.estado === "completa" ? "Completa" : corta || "Mi rutina", t.estado === "hecha" ? "Hecha" : t.series ? t.series + " series" : r.hechas + " de " + r.semana.length, COLOR_DISCO[t.tipo] || COLOR_DISCO.neutro);
   disco.hidden = false; Cielo.renovar(disco);
 }
 /* El disco de la sesion de hoy, con la luz del cielo de ese momento. */
@@ -97,12 +101,13 @@ function pintarDiamante() {
     r ? [h("div", { class: "rango" }, escudo, h("p", { class: "vivo" }, r.nombre, h("small", {}, num(r.rr) + " RR"))),
       r.siguiente ? [h("div", { class: "frasco", role: "img", "aria-label": r.rr + " de 100 puntos para subir de rango" }, h("i", { style: "--v:" + Math.max(3, Math.min(100, r.rr)) + "%" })), h("p", { class: "nota falta" }, r.faltan === 1 ? "Falta 1 para " : "Faltan " + r.faltan + " para ", r.siguiente)] : null]
       : h("p", { class: "vivo" }, plural(d.partidas || 0, "partida guardada", "partidas guardadas")),
-    u ? h("p", { class: "nota ultima" }, u.resultado + " " + u.marcador + " en " + u.mapa + " con " + u.agente + (hayValor(u.rr) ? ", " + signo(u.rr) + " RR" : "")) : null);
+    u ? h("p", { class: "nota ultima" }, u.resultado + (u.marcador ? " " + u.marcador : "") + (u.mapa ? " en " + u.mapa : "") + (u.agente ? " con " + u.agente : "") + (hayValor(u.rr) ? ", " + signo(u.rr) + " RR" : "")) : null);
   /* Asoma el agente de tu ultima partida. Si la imagen no existe, no pasa nada. */
-  const ruta = u ? IMAGENES_DIAMANTE + "retratos/" + u.imagen + ".webp" : null;
+  const ruta = u && u.imagen ? IMAGENES_DIAMANTE + "retratos/" + u.imagen + ".webp" : null;
   if (!ruta) { img.hidden = true; return; }
   if (img.getAttribute("src") === ruta) return;
-  img.onload = () => { img.hidden = false; Cielo.renovar(img); }; img.onerror = () => { img.hidden = true; }; img.src = ruta;
+  img.onload = () => { img.hidden = false; Cielo.renovar(img); }; img.onerror = () => { img.hidden = true; img.removeAttribute("src"); };      /* sin src: en la proxima vuelta se vuelve a pedir */
+  img.src = ruta;
 }
 
 /* ---------- Chuta, Mi PC! ---------- */
@@ -115,13 +120,17 @@ function pintarChuta() {
 /* ---------- Bases de datos ---------- */
 
 function pintarBases() {
-  const c = ACCESOS.bases.map(b => estado.candados[b.id]), abierta = c.includes("abierta"), muda = c.includes("sin-respuesta");
-  poner($("#llave"), c.some(x => !x) ? "Probando el candado…" : [icono(abierta || muda ? "i-alto" : "i-candado"), abierta ? "Hay una abierta" : muda ? "Una no responde" : "Cerradas con llave"]);
+  const c = ACCESOS.bases.map(b => estado.candados[b.id]), abierta = c.includes("abierta"), mudas = c.filter(x => x === "sin-respuesta").length;
+  poner($("#llave"), c.some(x => !x) ? estado.enLinea ? "Probando el candado…" : "Sin comprobar" : [icono(abierta || mudas ? "i-alto" : "i-candado"), abierta ? "Hay una abierta" : mudas ? mudas < c.length ? "Una no responde" : "Sin respuesta" : "Cerradas con llave"]);
   $("#llave").classList.toggle("mal", abierta);
   for (const b of ACCESOS.bases) {
     const x = sesionDe(b.id), d = estado.bases[b.id], caja = $("#puerta-" + b.id), dentro = x.estado === "dentro";
     const nota = x.estado === "cargando" ? "Buscando tu sesión…" : x.estado === "sin-red" ? "Sin conexión con Google" : !dentro ? "Sin sesión en este equipo" : d && d.error ? explicarError(d.error) : d && d.cambiado ? "Cambió " + haceCuanto(d.cambiado) : d ? "Todavía sin datos" : "Leyendo…";
     const cajones = dentro && d && d.cajones ? d.cajones : [];
+    /* Si solo cambio el "hace cuanto", los botones no se tocan: puede haber una ventana abierta que devuelva el foco a uno. */
+    const firma = JSON.stringify([x.estado, !!(d && d.error), cajones]);
+    if (caja.dataset.firma === firma) { $(".nota", caja).textContent = nota; continue; }
+    caja.dataset.firma = firma;
     /* Se conserva el foco si el boton tocado sigue existiendo despues de repintar. */
     const foco = caja.contains(document.activeElement) ? document.activeElement.dataset.que : null;
     poner(caja, h("h3", {}, b.nombre), h("p", { class: "nota" }, nota),
@@ -151,10 +160,10 @@ function pintarGithub() {
     : g.error ? h("p", { class: "nota" }, "GitHub no contestó. Los enlaces de abajo siguen funcionando.")
     : !lista.length ? h("p", { class: "nota" }, "GitHub no entregó los cambios. Se vuelve a intentar solo.")
     : [h("ul", { class: "lista" }, lista.map(r => { const c = r.cambios[0], p = r.publicacion && pub[r.publicacion.estado]; return h("li", {}, h("a", Object.assign({ class: "cambio" }, fuera(GH + r.nombre + "/commits")), h("span", { class: "quien" }, h("b", {}, r.nombre), h("time", { datetime: c.cuando, title: fechaHora(c.cuando) }, haceCuanto(c.cuando))), h("span", {}, c.texto, p ? h("em", { class: r.publicacion.estado }, " (" + p + ")") : null))); })),
-      g.copia ? h("p", { class: "nota copia" }, "Leído " + haceCuanto(g.cuando) + ": GitHub no contestó ahora.") : null]);
+      g.copia ? h("p", { class: "nota copia" }, "Leído " + haceCuanto(g.cuando, Date.now()) + (estado.enLinea ? ": GitHub no contestó ahora." : ".")) : null]);
 }
 function pintarServicios() {
-  for (const id of ["firebase", "github"]) { const x = estado.servicios[id]; poner($("#salud-" + id), x ? [icono(x.ok ? "i-bien" : "i-alto"), x.ok ? "Sin problemas" : "Con problemas"] : null); }
+  for (const [donde, id] of [["firebase", "google"], ["github", "github"]]) { const x = avisoDe(estado, id); poner($("#salud-" + donde), x ? [icono(x.ok ? "i-bien" : "i-alto"), x.ok ? "Sin avisos" : "Aviso en " + x.que] : null); }
 }
 
 /* ---------- Tus accesos: solo en este equipo ---------- */
@@ -163,8 +172,8 @@ const CLAVE_PROPIOS = "panel-accesos";
 /* Lo guardado puede venir de otra version o estar danado: solo pasa lo que el formulario aceptaria. */
 const leerPropios = () => { const l = leerCopia(CLAVE_PROPIOS); return (Array.isArray(l) ? l : []).filter(x => x && typeof x.nombre === "string" && x.nombre.trim() && limpiarUrl(x.url)).map(x => ({ nombre: x.nombre.trim(), url: limpiarUrl(x.url) })); };
 function pintarPropios() {
-  poner($("#propios"), leerPropios().map((x, i) => h("li", { class: "propio" }, h("a", Object.assign({ class: "renglon" }, fuera(x.url)), h("span", { class: "inicial", "aria-hidden": "true" }, x.nombre.trim()[0].toUpperCase()), h("span", {}, h("b", {}, x.nombre), h("small", {}, new URL(x.url).host))),
-    h("button", { class: "quitar", type: "button", "aria-label": "Editar o quitar " + x.nombre, onclick: () => abrirAgregar(i) }, icono("i-ajustes")))));
+  poner($("#propios"), leerPropios().map(x => h("li", { class: "propio" }, h("a", Object.assign({ class: "renglon" }, fuera(x.url)), h("span", { class: "inicial", "aria-hidden": "true" }, x.nombre.trim()[0].toUpperCase()), h("span", {}, h("b", {}, x.nombre), h("small", {}, new URL(x.url).host))),
+    h("button", { class: "quitar", type: "button", "aria-label": "Editar o quitar " + x.nombre, onclick: () => abrirAgregar(x) }, icono("i-ajustes")))));
 }
 
 /* ---------- La cabecera: el parte del tiempo ---------- */

@@ -60,8 +60,12 @@ function comparar(a, b) {
 
 /* ---------- Ventana ---------- */
 
-/* camino: por donde vas entrando. Cada paso { titulo, valor, cajon?, foto? }. */
-const visor = { base: "rutina", cajon: null, camino: [], doc: null, crudo: false, filtro: "", orden: null, cuantas: 60, pedido: 0, memoria: new Map() };
+/* camino: por donde vas entrando. Cada paso { titulo, valor, cajon?, foto?, ver }. En ver queda como dejaste la
+   tabla (filtro, orden, cuantas filas y hasta donde bajaste), para encontrarla igual al volver. */
+const visor = { base: "rutina", cajon: null, camino: [], doc: null, crudo: false, pedido: 0, memoria: new Map(), pintado: null };
+const verDe = paso => paso.ver || (paso.ver = { filtro: "", orden: null, cuantas: 60, x: 0, y: 0 });
+/* Lo leido sirve un minuto: la ventana puede quedar abierta dias y no debe mostrar lo de ayer como si fuera de ahora. */
+const RECIENTE = 60000;
 
 function abrirVisor(base, cajon) {
   visor.base = base || visor.base; visor.cajon = cajon || null;
@@ -79,6 +83,8 @@ function dibujarLado() {
   const b = baseDe(visor.base), x = sesionDe(b.id);
   poner($("#visor-bases"), ACCESOS.bases.map(y => h("button", { type: "button", "aria-pressed": String(y.id === b.id), onclick: () => { visor.base = y.id; pintarLado(); elegirCajon(y.cajones[0].id); } }, y.nombre)));
   poner($("#visor-cajones"), b.cajones.map(c => h("li", {}, h("button", { type: "button", "aria-current": c.id === visor.cajon ? "true" : null, onclick: () => elegirCajon(c.id) }, c.nombre))));
+  /* En el celular los cajones van en una fila que se corre: el elegido queda a la vista. */
+  const fila = $("#visor-cajones"), e = $("[aria-current]", fila); if (e) fila.scrollLeft += e.getBoundingClientRect().left - fila.getBoundingClientRect().left - (fila.clientWidth - e.offsetWidth) / 2;
   poner($("#visor-cuenta"), x.usuario ? [h("p", { class: "nota" }, x.usuario.email || "Con sesión"), h("button", { class: "enlace", type: "button", onclick: () => cerrarSesion(b.id) }, "Cerrar sesión")] : null);
 }
 /* Al cerrar sesion o cambiar de cuenta no queda nada leido, ni en memoria ni en la pagina, este abierta la ventana o no. */
@@ -95,21 +101,23 @@ async function cerrarSesion(id) {
 
 async function elegirCajon(id, otraVez) {
   const b = baseDe(visor.base), c = b.cajones.find(x => x.id === id) || b.cajones[0], x = sesionDe(b.id), uid = x.usuario && x.usuario.uid, clave = b.id + "/" + uid + "/" + c.ruta;
-  visor.cajon = c.id; visor.crudo = false; visor.filtro = ""; visor.orden = null; visor.cuantas = 60; pintarLado();
+  /* Al leer de nuevo el mismo cajon, la tabla queda como estaba. */
+  const ver = otraVez && visor.camino.length && visor.cajon === c.id ? visor.camino[0].ver : undefined, guardado = visor.memoria.get(clave);
+  visor.cajon = c.id; visor.crudo = false; pintarLado();
   const pedido = ++visor.pedido;
   if (!x.usuario) { visor.camino = [{ titulo: c.nombre, falta: x.estado !== "cargando", cargando: x.estado === "cargando" }]; visor.doc = null; pintarVisor(); return; }
-  if (otraVez) visor.memoria.delete(clave);
+  if (otraVez || guardado && Date.now() - guardado.leido > RECIENTE) visor.memoria.delete(clave);
   if (!visor.memoria.has(clave)) { visor.camino = [{ titulo: c.nombre, cargando: true }]; visor.doc = null; pintarVisor(); }
   try {
     if (!visor.memoria.has(clave)) {
       const leido = await leerCajon(b, c, uid);
       /* Si mientras tanto se cerro la sesion o entro otra cuenta, lo leido no se guarda ni se muestra. */
       if (!sesionDe(b.id).usuario || sesionDe(b.id).usuario.uid !== uid) return;
-      visor.memoria.set(clave, leido);
+      visor.memoria.set(clave, { leido: Date.now(), d: leido });
     }
     if (pedido !== visor.pedido) return;
-    const d = visor.memoria.get(clave);
-    visor.doc = d; visor.camino = [{ titulo: c.nombre, valor: d ? c.campo ? (d.datos || {})[c.campo] || {} : d.datos : {}, cajon: c }];
+    const d = visor.memoria.get(clave).d;
+    visor.doc = d; visor.camino = [{ titulo: c.nombre, valor: d ? c.campo ? (d.datos || {})[c.campo] || {} : d.datos : {}, cajon: c, ver }];
   } catch (e) {
     if (pedido !== visor.pedido) return;
     visor.doc = null; visor.camino = [{ titulo: c.nombre, error: explicarError(e.codigo) }];
@@ -126,16 +134,20 @@ async function leerCajon(b, c, uid) {
 }
 async function cargarMas() {
   const pedido = visor.pedido, paso = visor.camino[0], b = baseDe(visor.base), c = b.cajones.find(x => x.id === visor.cajon), d = visor.doc, r = await leerColeccion(b, d.ruta, { cuantos: 200, orden: c.orden, campos: c.campos, pagina: d.siguiente });
+  verDe(paso).cuantas = d.datos.length + 200;              /* lo recien traido queda a la vista */
   d.siguiente = r.siguiente; d.docs = d.docs.concat(r.docs); d.datos = d.datos.concat(r.docs.map(x => Object.assign({ documento: x.id }, x.datos)));
   if (pedido === visor.pedido) { paso.valor = d.datos; pintarVisor(); }     /* si ya se paso a otro cajon, no se toca */
 }
 
-function entrarEnDato(titulo, valor, extra) { visor.camino.push(Object.assign({ titulo, valor }, extra)); visor.filtro = ""; visor.orden = null; visor.cuantas = 60; visor.crudo = false; pintarVisor(true); }
-function subirA(i) { visor.camino.length = i + 1; visor.filtro = ""; visor.orden = null; visor.cuantas = 60; pintarVisor(true); }
+function entrarEnDato(titulo, valor, extra) { visor.camino.push(Object.assign({ titulo, valor }, extra)); visor.crudo = false; pintarVisor(true); }
+function subirA(i) { visor.camino.length = i + 1; visor.crudo = false; pintarVisor(true); }
+
+/* Como se llama una fila: su documento, su mapa y dia, o su clave. */
+const nombreDe = x => x.valor && (x.valor.documento || x.valor.mapa && x.valor.mapa + (x.valor.dia ? ", " + x.valor.dia : "")) || x.clave;
 
 /* Al tocar una fila: si el cajon tiene un documento con el detalle, se lee; si es una foto, se baja recien ahi. */
 async function abrirFila(fila) {
-  const c = visor.camino.length === 1 ? visor.camino[0].cajon : null, b = baseDe(visor.base), nombre = fila.valor && (fila.valor.documento || fila.valor.mapa && fila.valor.mapa + (fila.valor.dia ? ", " + fila.valor.dia : "")) || fila.clave;
+  const c = visor.camino.length === 1 ? visor.camino[0].cajon : null, b = baseDe(visor.base), nombre = nombreDe(fila);
   if (!c || !c.detalle && !c.foto) { entrarEnDato(nombre, fila.valor); return; }
   entrarEnDato(nombre, null, { cargando: true });
   const paso = visor.camino[visor.camino.length - 1];
@@ -151,6 +163,7 @@ async function abrirFila(fila) {
 
 /* ---------- Dibujo ---------- */
 
+/* nombre: como se llamara el dato al entrar en el. */
 function celda(v, nombre) {
   if (esSuelto(v) || esCorta(v)) return textoDe(v);
   if (esGrupo(v) && !Object.keys(v).length || Array.isArray(v) && !v.length) return "vacío";
@@ -165,6 +178,8 @@ function pintarVisor(alPrincipio) {
 }
 function dibujarVisor(alPrincipio) {
   const paso = visor.camino[visor.camino.length - 1], b = baseDe(visor.base), d = visor.doc, cuerpo = $("#visor-cuerpo"), x = sesionDe(b.id);
+  if (visor.pintado) anotarLugar(cuerpo, verDe(visor.pintado));
+  visor.pintado = paso;
   poner($("#visor-camino"), visor.camino.map((p, i) => h("li", {}, i < visor.camino.length - 1 ? h("button", { type: "button", onclick: () => subirA(i) }, p.titulo) : h("b", { "aria-current": "page", tabindex: "-1" }, p.titulo))));
   const hayDato = !paso.cargando && !paso.error && !paso.falta && paso.valor !== undefined && paso.valor !== null;
   /* La ruta real, para saber donde esta esto en la consola. Tu codigo de cuenta no se muestra. */
@@ -183,7 +198,12 @@ function dibujarVisor(alPrincipio) {
   else dentro = [paso.foto && /^data:image\//.test(paso.foto) ? h("img", { class: "foto", src: paso.foto, alt: "Foto de " + paso.titulo }) : null, dibujarForma(formaDe(paso.valor), paso)];
   poner(cuerpo, dentro);
   if (alPrincipio) { cuerpo.scrollTop = 0; cuerpo.scrollLeft = 0; }
+  ubicarTabla(cuerpo, verDe(paso));
 }
+/* Donde quedo la tabla: se anota justo antes de volver a dibujarla... */
+function anotarLugar(raiz, ver) { const t = $(".tabla", raiz); if (t) { ver.x = t.scrollLeft; ver.y = t.scrollTop; } }
+/* ...y se devuelve ahi. Solo surte efecto cuando ya esta en la pagina. */
+function ubicarTabla(raiz, ver) { const t = $(".tabla", raiz), { x, y } = ver; if (t) { t.scrollLeft = x; t.scrollTop = y; } }
 function dibujarForma(f, paso) {
   if (f.tipo === "vacio") return h("div", { class: "hueco" }, h("p", {}, "Aquí todavía no hay datos."));
   if (f.tipo === "dato") return h("div", { class: "hueco" }, h("p", { class: "suelto" }, textoDe(f.valor)));
@@ -193,27 +213,35 @@ function dibujarForma(f, paso) {
 /* Al filtrar, ordenar o ver mas solo se cambia la tabla: el campo de filtro no se
    vuelve a crear, para no perder el teclado del celular. */
 function dibujarTabla(f, paso) {
-  const claves = f.clave ? [f.clave].concat(f.columnas) : f.columnas, dato = (fila, k) => f.clave && k === f.clave && !(k in fila.celdas) ? fila.clave : fila.celdas[k];
+  const ver = verDe(paso), claves = f.clave ? [f.clave].concat(f.columnas) : f.columnas, dato = (fila, k) => f.clave && k === f.clave && !(k in fila.celdas) ? fila.clave : fila.celdas[k];
   const numeros = new Set(claves.filter(k => f.filas.some(x => typeof dato(x, k) === "number") && f.filas.every(x => { const v = dato(x, k); return !hayValor(v) || typeof v === "number"; })));
   const c = visor.camino.length === 1 ? paso.cajon : null, entra = x => c && (c.detalle || c.foto) || !esSuelto(x.valor);
   const conteo = h("p", { class: "nota", role: "status" }), zona = h("div", { class: "zona" });
-  const ordenar = k => { visor.orden = visor.orden && visor.orden.k === k ? { k, giro: -visor.orden.giro } : { k, giro: numeros.has(k) ? -1 : 1 }; repintar(); const b = $$("th button", zona).find(y => y.dataset.k === k); if (b) b.focus({ preventScroll: true }); };
-  const fila = x => h("tr", { class: entra(x) ? "entra" : null, onclick: entra(x) ? () => abrirFila(x) : null }, claves.map((k, i) => {
-    const t = celda(dato(x, k), k), suelto = !(t instanceof Node);
+  /* Al ordenar o filtrar se vuelve arriba, pero sin perder la columna que se estaba mirando. */
+  const ordenar = k => { ver.orden = ver.orden && ver.orden.k === k ? { k, giro: -ver.orden.giro } : { k, giro: numeros.has(k) ? -1 : 1 }; repintar(true); const b = $$("th button", zona).find(y => y.dataset.k === k); if (b) b.focus({ preventScroll: true }); };
+  /* De una lista sin nombres, el numero de fila. */
+  const de = x => f.clave || nombreDe(x) !== x.clave ? nombreDe(x) : "Fila " + x.clave;
+  /* Si se acaba de seleccionar texto con el raton, el clic no es para entrar. */
+  const fila = x => h("tr", { class: entra(x) ? "entra" : null, onclick: entra(x) ? () => { if (!String(getSelection())) abrirFila(x); } : null }, claves.map((k, i) => {
+    const t = celda(dato(x, k), de(x) + ", " + k), suelto = !(t instanceof Node);
     return h("td", { class: numeros.has(k) ? "n" : null, title: suelto && t.length > 28 ? t : null }, i === 0 && entra(x) ? h("button", { class: "fila-abrir", type: "button", onclick: ev => { ev.stopPropagation(); abrirFila(x); } }, suelto ? t : x.clave) : t);
   }));
-  function repintar() {
-    const q = llano(visor.filtro); let filas = q ? f.filas.filter(x => llano(x.clave + " " + JSON.stringify(x.valor)).includes(q)) : f.filas.slice();
+  function repintar(arriba) {
+    anotarLugar(zona, ver); if (arriba) ver.y = 0;
+    const q = llano(ver.filtro); let filas = q ? f.filas.filter(x => llano(x.clave + " " + JSON.stringify(x.valor)).includes(q)) : f.filas.slice();
     /* Los vacios van al final en los dos sentidos. */
-    if (visor.orden) filas.sort((a, b) => { const x = dato(a, visor.orden.k), y = dato(b, visor.orden.k); return comparar(x, y) * (hayValor(x) && hayValor(y) ? visor.orden.giro : 1); });
-    const total = filas.length; filas = filas.slice(0, visor.cuantas);
+    if (ver.orden) filas.sort((a, b) => { const x = dato(a, ver.orden.k), y = dato(b, ver.orden.k); return comparar(x, y) * (hayValor(x) && hayValor(y) ? ver.orden.giro : 1); });
+    const total = filas.length; filas = filas.slice(0, ver.cuantas);
     conteo.textContent = plural(total, "fila", "filas") + (q ? " de " + num(f.filas.length) : "");
     poner(zona, h("div", { class: "tabla", tabindex: 0, role: "region", "aria-label": "Tabla de " + paso.titulo }, h("table", {},
-      h("thead", {}, h("tr", {}, claves.map(k => h("th", { scope: "col", class: numeros.has(k) ? "n" : null, "aria-sort": visor.orden && visor.orden.k === k ? visor.orden.giro > 0 ? "ascending" : "descending" : null }, h("button", { type: "button", "data-k": k, onclick: () => ordenar(k) }, k))))),
+      h("thead", {}, h("tr", {}, claves.map(k => h("th", { scope: "col", class: numeros.has(k) ? "n" : null, "aria-sort": ver.orden && ver.orden.k === k ? ver.orden.giro > 0 ? "ascending" : "descending" : null }, h("button", { type: "button", "data-k": k, onclick: () => ordenar(k) }, k))))),
       h("tbody", {}, filas.map(fila)))),
-      total > visor.cuantas ? h("button", { class: "boton mas", type: "button", onclick: () => { visor.cuantas += 200; repintar(); } }, "Ver más filas")
+      total > ver.cuantas ? h("button", { class: "boton mas", type: "button", onclick: verMas }, "Ver más filas")
         : c && visor.doc && visor.doc.siguiente ? h("button", { class: "boton mas", type: "button", onclick: ev => { const boton = ev.currentTarget; boton.disabled = true; cargarMas().catch(e => { boton.disabled = false; avisar(explicarError(e.codigo)); }); } }, "Cargar más de la base") : null);
+    ubicarTabla(zona, ver);
   }
+  /* Se sigue donde se estaba, con el foco en la primera fila nueva. */
+  function verMas() { const antes = ver.cuantas; ver.cuantas += 200; repintar(); const nueva = $$("tbody tr", zona)[antes]; (nueva && $("button", nueva) || $(".tabla", zona)).focus({ preventScroll: true }); }
   repintar();
-  return [h("div", { class: "barra-tabla" }, conteo, f.filas.length > 8 ? h("input", { type: "search", value: visor.filtro, placeholder: "Filtrar", "aria-label": "Filtrar filas", autocomplete: "off", oninput: ev => { visor.filtro = ev.target.value; visor.cuantas = 60; repintar(); } }) : null), zona];
+  return [h("div", { class: "barra-tabla" }, conteo, f.filas.length > 8 ? h("input", { type: "search", value: ver.filtro, placeholder: "Filtrar", "aria-label": "Filtrar filas", autocomplete: "off", oninput: ev => { ver.filtro = ev.target.value; ver.cuantas = 60; repintar(true); } }) : null), zona];
 }

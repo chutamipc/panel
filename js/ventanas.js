@@ -3,25 +3,50 @@
    nativos: el foco queda adentro, Escape las cierra y vuelve a donde estabas.
    Cada una entra en el historial para que el boton atras del celular la cierre. */
 
+/* La entrada del historial a la que se vuelve al cerrar. Hay que recordarla: cada enlace que se toca dentro de "Como
+   se ve" suma otra entrada, y retroceder una sola dejaria puesta la direccion de la ventana. */
+let entradaAnterior = null;
 function abrirVentana(id, ancla) {
-  const v = $("#" + id);
+  const v = $("#" + id), raiz = document.documentElement;
   if (v.open) return;
   for (const otra of $$("dialog[open]")) otra.close();
-  v.showModal(); document.documentElement.classList.add("con-ventana");
-  if (!(history.state && history.state.ventana)) history.pushState({ ventana: id }, "", ancla || "#" + id); else history.replaceState({ ventana: id }, "", ancla || "#" + id);
+  /* Con una ventana abierta desaparece la barra de desplazamiento: se deja su hueco para que la pagina no salte de lado. */
+  if (!raiz.classList.contains("con-ventana")) raiz.style.setProperty("--barra", innerWidth - raiz.clientWidth + "px");
+  v.showModal(); raiz.classList.add("con-ventana");
+  if (history.state && history.state.ventana) history.replaceState({ ventana: id }, "", ancla || "#" + id);
+  else { entradaAnterior = self.navigation && navigation.currentEntry ? navigation.currentEntry.key : null; history.pushState({ ventana: id }, "", ancla || "#" + id); }
   Cielo.pedir();
+}
+function salirDelHistorial(id) {
+  if (!(history.state && history.state.ventana === id)) return;
+  if (self.navigation && entradaAnterior && navigation.entries().some(x => x.key === entradaAnterior)) {
+    const viaje = navigation.traverseTo(entradaAnterior), nada = () => { /* otra navegacion se adelanto */ };
+    viaje.committed.catch(nada); viaje.finished.catch(nada); return;
+  }
+  history.back();
+  /* En un navegador sin esa funcion puede que solo haya retrocedido la pagina de adentro: al menos, la direccion queda limpia. */
+  setTimeout(() => { if (history.state && history.state.ventana && !$("dialog[open]")) history.replaceState(null, "", location.pathname + location.search); }, 300);
 }
 function prepararVentanas() {
   for (const v of $$("dialog")) {
-    v.addEventListener("click", ev => { if (ev.target === v || ev.target.closest("[data-cerrar]")) v.close(); });
+    /* Tocar afuera la cierra, pero solo si el gesto empezo afuera: al seleccionar texto el raton puede terminar en cualquier parte. */
+    let desde = null; v.addEventListener("pointerdown", ev => { desde = ev.target; });
+    v.addEventListener("click", ev => { if (ev.target === v && desde === v || ev.target.closest("[data-cerrar]")) v.close(); });
     v.addEventListener("close", () => {
       if (v.id === "vista") $("#vista-marco").replaceChildren();          /* deja de gastar memoria y red */
       if ($$("dialog[open]").length) return;
       document.documentElement.classList.remove("con-ventana");
-      if (history.state && history.state.ventana === v.id) history.back();
+      salirDelHistorial(v.id);
     });
   }
-  /* Atras dentro del visor sube un nivel antes de cerrar. */
+  /* Escape dentro del visor va de a poco: primero borra el filtro, luego sube un nivel y al final cierra. */
+  $("#visor").addEventListener("keydown", ev => {
+    if (ev.key !== "Escape" || ev.defaultPrevented) return;
+    const campo = ev.target.closest("input");
+    if (campo && campo.value) { ev.preventDefault(); campo.value = ""; campo.dispatchEvent(new Event("input")); }
+    else if (visor.camino.length > 1) { ev.preventDefault(); subirA(visor.camino.length - 2); }
+  });
+  /* El gesto atras del celular tambien sube un nivel antes de cerrar. */
   $("#visor").addEventListener("cancel", ev => { if (visor.camino.length > 1) { ev.preventDefault(); subirA(visor.camino.length - 2); } });
   addEventListener("popstate", () => { if (!(history.state && history.state.ventana)) for (const v of $$("dialog[open]")) v.close(); });
   $("#agregar form").addEventListener("submit", guardarPropio);
@@ -52,7 +77,13 @@ function abrirVista(id, tamano) {
   vista.app = ACCESOS.apps.find(a => a.id === id); vista.tamano = tamano || (matchMedia("(min-width: 900px)").matches ? "pc" : "celular");
   abrirVentana("vista", "#ver/" + id);
   $("#vista-titulo").textContent = vista.app.nombre; $("#vista-abrir").href = vista.app.url;
-  $("#vista-marco").replaceChildren(h("iframe", { src: vista.app.url, title: "Vista previa de " + vista.app.nombre }));
+  const f = h("iframe", { src: vista.app.url, title: "Vista previa de " + vista.app.nombre });
+  /* Con el foco adentro, Escape le llega a esa pagina y no a esta. Si ella tiene su propia ventana abierta, es para ella. */
+  f.addEventListener("load", () => {
+    try { f.contentWindow.addEventListener("keydown", ev => { if (ev.key === "Escape" && !ev.defaultPrevented && !f.contentDocument.querySelector("dialog[open]")) $("#vista").close(); }); }
+    catch (e) { /* se fue a otro sitio */ }
+  });
+  $("#vista-marco").replaceChildren(f);
   ajustarVista();
 }
 function ajustarVista() {
@@ -117,11 +148,13 @@ function prepararBuscador() {
 
 /* ---------- Agregar un acceso propio ---------- */
 
-let editando = -1;
-function abrirAgregar(i) {
-  editando = i === undefined ? -1 : i; const x = leerPropios()[editando] || { nombre: "", url: "" };
-  $("#agregar-titulo").textContent = editando < 0 ? "Agregar acceso" : "Editar acceso";
-  $("#agregar-nombre").value = x.nombre; $("#agregar-url").value = x.url; $("#agregar-error").hidden = true; $("#agregar-quitar").hidden = editando < 0;
+/* El acceso que se edita, o null si es nuevo. Se busca por lo que es y no por su lugar en la lista: otra pestaña pudo cambiarla. */
+let editando = null;
+const lugarDe = (lista, x) => x ? lista.findIndex(y => y.nombre === x.nombre && y.url === x.url) : -1;
+function abrirAgregar(x) {
+  editando = x || null; x = x || { nombre: "", url: "" };
+  $("#agregar-titulo").textContent = editando ? "Editar acceso" : "Agregar acceso";
+  $("#agregar-nombre").value = x.nombre; $("#agregar-url").value = x.url; $("#agregar-error").hidden = true; $("#agregar-quitar").hidden = !editando;
   abrirVentana("agregar"); $("#agregar-nombre").focus();
 }
 /* "sophos.com" se completa con https://. Solo se aceptan direcciones web. */
@@ -133,13 +166,13 @@ function limpiarUrl(texto) {
 function guardarPropio(ev) {
   ev.preventDefault(); const nombre = $("#agregar-nombre").value.trim().slice(0, 60), url = limpiarUrl($("#agregar-url").value), error = $("#agregar-error");
   if (!nombre || !url) { error.textContent = !nombre ? "Ponle un nombre." : "Esa dirección no sirve. Escribe algo como https://portal.ejemplo.com, sin usuario ni clave."; error.hidden = false; $(nombre ? "#agregar-url" : "#agregar-nombre").focus(); return; }
-  const l = leerPropios(); if (editando < 0) l.push({ nombre, url }); else l[editando] = { nombre, url };
+  const l = leerPropios(), i = lugarDe(l, editando); if (i < 0) l.push({ nombre, url }); else l[i] = { nombre, url };
   if (!guardarCopia(CLAVE_PROPIOS, l)) { error.textContent = "El navegador no dejó guardar."; error.hidden = false; return; }
-  terminarPropio(editando < 0 ? "Acceso agregado en este equipo." : "Acceso guardado.");
+  terminarPropio(editando ? "Acceso guardado." : "Acceso agregado en este equipo.", i);
 }
 /* La lista se vuelve a crear, asi que el foco se lleva a mano al que se toco (o al boton de agregar). */
-function terminarPropio(texto) {
-  const i = editando; $("#agregar").close(); pintarPropios(); avisar(texto);
+function terminarPropio(texto, i) {
+  $("#agregar").close(); pintarPropios(); avisar(texto);
   if (i >= 0) ($$("#propios .quitar")[i] || $("#otros .agrega")).focus({ preventScroll: true });
 }
-function quitarPropio() { const l = leerPropios(); l.splice(editando, 1); guardarCopia(CLAVE_PROPIOS, l); terminarPropio("Acceso quitado."); }
+function quitarPropio() { const l = leerPropios(), i = lugarDe(l, editando); if (i >= 0) { l.splice(i, 1); guardarCopia(CLAVE_PROPIOS, l); } terminarPropio("Acceso quitado.", i); }

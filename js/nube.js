@@ -1,6 +1,7 @@
 "use strict";
 /* Las bases de datos (Firebase). SOLO LECTURA: en este archivo no hay ninguna
-   funcion que escriba ni borre datos.
+   funcion que escriba ni borre datos, y pedirBase() se niega a mandar cualquier
+   cosa que no sea una consulta.
    - Sesion: se usa la que ya tienes abierta en Rutina y en Diamante+. Las tres
      paginas estan en el mismo dominio y Firebase la guarda en el navegador con
      la clave y el nombre de la app, que aqui son los mismos.
@@ -77,6 +78,15 @@ async function entrar(id) {
   }
 }
 const salir = id => nube.sdk.signOut(sesionDe(id).auth);
+/* Sin sesion se borra de este equipo lo mismo que borra cada app cuando no la hay, para que cerrar desde aqui
+   no deje nada a la vista. Diamante+: sus copias, menos los pasos marcados y la ayuda ya vista. Rutina: solo la
+   marca de que habia sesion (sus datos se quedan, porque tambien se usa sin cuenta). */
+function limpiarEquipo(id) {
+  try {
+    if (id === "diamante") Object.keys(localStorage).filter(k => k.startsWith("diamante2:") && !k.startsWith("diamante2:pasos:") && k !== "diamante2:visto").forEach(k => localStorage.removeItem(k));
+    if (id === "rutina" && localStorage.getItem("rutina-sesion") !== "local") localStorage.removeItem("rutina-sesion");
+  } catch (e) { /* navegador sin almacenamiento */ }
+}
 
 /* ---------- Lectura por REST ---------- */
 
@@ -89,6 +99,8 @@ function errorDeBase(estado, cuerpo) {
   return Object.assign(new Error(cuerpo && cuerpo.error && cuerpo.error.message || "HTTP " + estado), { codigo, estado });
 }
 async function pedirBase(base, ruta, cuerpo) {
+  /* En esta API, mandar un cuerpo a una coleccion crea un documento. Solo pasan las dos consultas que lo necesitan. */
+  if (cuerpo && !/:run(Aggregation)?Query$/.test(ruta)) throw Object.assign(new Error("El panel solo lee"), { codigo: "peticion" });
   const x = sesionDe(base.id);
   if (!x.usuario) throw Object.assign(new Error("Sin sesión"), { codigo: "sesion" });
   for (let intento = 0; ; intento++) {
@@ -97,6 +109,7 @@ async function pedirBase(base, ruta, cuerpo) {
       const token = await x.usuario.getIdToken(intento > 0);
       r = await fetch(raizRest(base) + ruta, {
         method: cuerpo ? "POST" : "GET", body: cuerpo ? JSON.stringify(cuerpo) : undefined, signal: AbortSignal.timeout(25000),
+        cache: "no-store",      /* tus datos no quedan en el disco del navegador al cerrar sesion */
         headers: Object.assign({ Authorization: "Bearer " + token }, cuerpo ? { "Content-Type": "application/json" } : {})
       });
     } catch (e) { throw Object.assign(new Error("Sin conexión con la base"), { codigo: "sin-red" }); }
@@ -142,11 +155,16 @@ async function contar(base, ruta) {
 /* Pregunta sin sesion, a proposito: si la base esta cerrada responde 403. Un 200, o
    "ese documento no existe", significa que las reglas dejaron pasar a un desconocido. */
 async function probarRuta(base, ruta) {
-  try {
-    const r = await fetch(raizRest(base) + "/" + rutaRest(ruta) + "?pageSize=1", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(12000) });
-    if (r.status === 403 || r.status === 401) return "cerrada";
-    return r.ok || r.status === 404 && /Document "/.test(await r.text()) ? "abierta" : "sin-respuesta";
-  } catch (e) { return "sin-respuesta"; }
+  /* Como con las paginas, un fallo suelto no cuenta: se pregunta dos veces. */
+  for (let intento = 0; intento < 2; intento++) {
+    if (intento) await espera(1500);
+    try {
+      const r = await fetch(raizRest(base) + "/" + rutaRest(ruta) + "?pageSize=1", { cache: "no-store", credentials: "omit", signal: AbortSignal.timeout(12000) });
+      if (r.status === 403 || r.status === 401) return "cerrada";
+      if (r.ok || r.status === 404 && /Document "/.test(await r.text())) return "abierta";
+    } catch (e) { /* no contesto */ }
+  }
+  return "sin-respuesta";
 }
 async function probarCandado(base) {
   const r = await Promise.all(base.candado.map(ruta => probarRuta(base, ruta)));

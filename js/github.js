@@ -46,20 +46,29 @@ function sigueIgual(antes, repo) {
   return antes.leido - Date.parse(repo.subido) > 3600000 && Date.now() - antes.leido < 86400000 && (!antes.publicacion || antes.publicacion.estado === "publicada");
 }
 
-/* Devuelve { repos, cuando, copia }: copia = true si son datos guardados porque ahora no se pudo leer. */
+/* La ultima lectura. Tambien queda en memoria: el almacenamiento del navegador puede estar lleno o bloqueado. */
+let ultimaGithub = null;
+function copiaGithub() {
+  if (ultimaGithub && ultimaGithub.cuando > Date.now()) ultimaGithub = null;      /* se corrigio el reloj del equipo */
+  const x = leerCopia(GITHUB.clave), sirve = x && Array.isArray(x.repos) && x.repos.every(r => r && typeof r.nombre === "string") && x.cuando <= Date.now() ? x : null;
+  return ultimaGithub && !(sirve && sirve.cuando >= ultimaGithub.cuando) ? ultimaGithub : sirve;
+}
+/* Devuelve { repos, cuando, copia }: copia = true si son datos guardados porque ahora no se pudo leer.
+   forzar: no espera los 15 minutos, pero tampoco relee lo que no pudo cambiar. */
 async function leerGithub(usuario, seguidos, forzar) {
-  const ahora = Date.now(), leido = leerCopia(GITHUB.clave);
-  const guardado = leido && Array.isArray(leido.repos) && leido.repos.every(r => r && typeof r.nombre === "string") && leido.cuando <= ahora ? leido : null;
+  const ahora = Date.now(), guardado = copiaGithub();
   const antes = r => guardado ? guardado.repos.find(x => x.nombre === r.nombre) : null;
   if (!forzar && guardado && ahora - guardado.cuando < (guardado.aMedias ? GITHUB.aMedias : GITHUB.minutos) * 60000) return Object.assign(guardado, { copia: false });
   try {
     const repos = (await pedirGithub("/users/" + usuario + "/repos?per_page=100&sort=pushed")).map(limpiarRepo).filter(r => !r.copia && !r.archivado);
     /* Solo se pide el detalle de los que interesan y de los que tienen pagina: cada repo gasta 2 consultas. */
     const detalle = repos.filter(r => seguidos.includes(r.nombre) || r.pagina).slice(0, 7);
-    await Promise.all(detalle.map(r => { const v = antes(r); return !forzar && sigueIgual(v, r) ? Object.assign(r, { cambios: v.cambios, publicacion: v.publicacion, leido: v.leido }) : leerRepo(usuario, r); }));
+    await Promise.all(detalle.map(r => { const v = antes(r); return sigueIgual(v, r) ? Object.assign(r, { cambios: v.cambios, publicacion: v.publicacion, leido: v.leido }) : leerRepo(usuario, r); }));
     if (detalle.length && detalle.every(r => !r.cambios)) throw Object.assign(new Error("GitHub no entregó los cambios"), { limite: true });
-    for (const r of detalle) { const v = antes(r); if (v) { r.cambios = r.cambios || v.cambios; r.publicacion = r.publicacion || v.publicacion; } }
-    const nuevo = { repos, cuando: ahora, aMedias: detalle.some(r => !r.leido) };
+    /* Lo que no se pudo leer ahora se completa con lo anterior. */
+    for (const r of detalle) { const v = r.leido ? null : antes(r); if (v) { r.cambios = r.cambios || v.cambios; r.publicacion = r.publicacion || v.publicacion; } }
+    /* A medias: falto algo o hay una publicacion en curso o fallida. Se vuelve a mirar pronto. */
+    const nuevo = ultimaGithub = { repos, cuando: ahora, aMedias: detalle.some(r => !r.leido || r.publicacion && r.publicacion.estado !== "publicada") };
     guardarCopia(GITHUB.clave, nuevo);
     return Object.assign({ copia: false }, nuevo);
   } catch (e) {

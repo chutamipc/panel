@@ -124,7 +124,7 @@ uniform sampler2D uNub,uNubR,uCiudad,uRayoT; uniform sampler3D uBase;
 uniform vec2 uVista; uniform vec4 uCam; /* horizonte (px desde arriba), focal, px por unidad, centro x px */
 uniform float uDpr,uEstrellas,uLluvia,uRayo,uBolt,uNiebla,uAncla; uniform vec2 uBanda; /* ciudad: y px, alto px */
 uniform vec3 uG[6]; uniform float uGe[6]; uniform vec2 uSolPx; uniform vec3 uHalo,uHalo2; uniform vec4 uDisco; uniform vec3 uLuna; /* es luna, fase, brillo */
-uniform vec4 uTexto; uniform vec2 uTope; /* luminancia limite detras del texto; 1 = maxima, 0 = minima */ uniform float uCumbre,uEstira; uniform vec3 uMonte[4]; uniform vec3 uBruma,uRoce; uniform vec2 uCorre;
+uniform vec4 uTexto; uniform vec2 uTope; /* luminancia limite detras del texto; 1 = maxima, 0 = minima */ uniform float uCumbre,uEstira,uAire; /* hasta donde se deja brillar el sol alrededor del disco */ uniform vec3 uMonte[4]; uniform vec3 uBruma,uRoce; uniform vec2 uCorre;
 vec3 estrellas(vec2 p){ vec3 c=vec3(0.); for(int k=0;k<3;k++){ float g=k==0?26.:k==1?47.:118.; vec2 q=p+float(k)*13.7,id=floor(q/g),f=fract(q/g); float m=azar(id+77.+float(k)*9.);
     if(m>.52){ vec2 r=vec2(azar(id+3.+float(k)*17.),azar(id+31.+float(k)*5.)); vec2 d=(f-.15-.7*r)*g; float b=pow((m-.52)/.48,3.)*(k==0?.34:k==1?.62:1.1); float s=k==2?mix(.62,1.05,b):.62; float te=azar(id+51.);
       vec3 t=te<.3?vec3(1.,.86,.72):te<.7?vec3(1.):vec3(.78,.87,1.); c+=t*b*exp(-dot(d,d)/(s*s)); if(k==2&&b>.45) c+=t*b*.07*exp(-dot(d,d)/14.); } } return c; }
@@ -169,7 +169,7 @@ void main(){
   if(uNiebla>0.){ float nb=suave(s.x*.4,s.y*.5+.1)*.6+suave(s.x*1.3,s.y*1.6)*.4; c=mix(c,uBruma,uNiebla*clamp(.9-.65*smoothstep(-.05,.75,s.y)+.35*(nb-.5),0.,.96)); }
   c=mix(c,1.-exp(-(c-.72)/.28)*.28,step(.72,c));
   /* detras del texto la luz se frena (o se sube, con tinta oscura) lo justo para que siempre se lea */
-  vec2 tv=max(abs(p-uTexto.xy)-uTexto.zw,0.); float tm=1.-smoothstep(0.,uVista.x<700.?110.:270.,length(tv)), tl=clamp(lum(c),1e-4,1.); tm*=1.-a*uLuna.x; /* la luna no se apaga: nunca cae sobre una letra */
+  vec2 tv=max(abs(p-uTexto.xy)-uTexto.zw,0.); float tm=1.-smoothstep(0.,uVista.x<700.?110.:270.,length(tv)), tl=clamp(lum(c),1e-4,1.); tm*=1.-max(a,uAire>0.?.92*exp(-dot(dp,dp)/(uAire*uAire)):0.); /* el sol y la luna no se apagan: solo se dibujan lejos de las letras */
   if(uTope.y>.5) c*=mix(1.,min(tl,uTope.x*pow(tl,.35))/tl,tm); /* comprime sin aplanar: las nubes conservan su forma */
   else c*=mix(1.,max(tl,uTope.x)/max(tl,1e-3),tm);
   c=lineal(clamp(srgb(c)+(azar(gl_FragCoord.xy+.7)-.5)/255.,0.,1.)); o=vec4(c,1.); }`;
@@ -218,7 +218,8 @@ void main(){
   vec3 L3=normalize(vec3(l*.86,.5)), H=normalize(L3+vec3(0.,0.,1.)); float es=pow(max(dot(n,H),0.),150.)*step(.001,k), es2=pow(max(dot(vec3(-n.xy,n.z),H),0.),70.)*step(.001,k);
   float oscuro=uTono.w>.5?.30:.42; col*=1.-oscuro*pow(k,1.5)*(.25+.75*m);
   col+=uLampo*(pow(k,2.6)*pow(a,1.5)*.22+es*.75*a+es2*.26*m);
-  col+=uLampo*exp(-pow((d-C*1.45)/(C*.85),2.))*pow(m,1.4)*(uTono.w>.5?.13:.05);
+  /* se apaga antes de llegar al radio: mas adentro la direccion del borde cambia de golpe y se veria un pliegue */
+  col+=uLampo*exp(-pow((d-C*1.45)/(C*.85),2.))*pow(m,1.4)*(uTono.w>.5?.13:.05)*(1.-smoothstep(uForma.x*.55,uForma.x,d));
   float filo=exp(-pow((d-1.05)/.95,2.)); col+=uLampo*filo*(.13+.92*pow(a,1.5)+.36*pow(m,2.2));
   float borde=exp(-pow((d-C*1.02)/.8,2.)); col+=uLampo*borde*(.030+.07*m);
   if(gm>0.){ float br=pow(max(dot(normalize(vec3(go.xy,go.z)),normalize(vec3(-.45,-.6,.62))),0.),22.); col=mix(col,col*.62,smoothstep(.55,0.,go.z)*uMojado*.8*step(.001,go.z)); col+=vec3(.9,.96,1.)*br*.75*uMojado; }
@@ -273,12 +274,17 @@ void main(){
   const mul = (a, k) => a.map(v => v * k), col = v => v.c, fz = v => mul(v[0].c, v[1]);
   const norm = v => { const l = Math.hypot(...v); return v.map(x => x / l); };
   const L = h => Momentos.lin(h);
-  /* composicion por tamaño de pantalla: donde cae el horizonte, las cupulas y las torres de nube */
+  /* En PC el sol de la tarde baja por el espacio libre entre el texto y las piezas, para no quedar detras de las letras. */
+  function bajadaDelSol(W) {
+    const a = document.querySelector(".mirador"), b = document.querySelector("#tablero"), x = a && b ? (a.getBoundingClientRect().right + b.getBoundingClientRect().left) / 2 / W : 0;
+    return x > .15 && x < .45 ? x : .33;
+  }
+  /* composicion por tamaño de pantalla: donde cae el horizonte, por donde sale y se pone el sol, las cupulas y las torres de nube */
   function encuadre(W, H) {
     const pc = W >= 1200;
-    return pc ? { horizonte: H - 118, U: 900, ancla: Math.max(214, W * .152), k: .74, solX: [.90, .118], lunaX: Math.max(330, W * .235), lunaY: H - 372, claro: [-.62, .60, .40, .36], texto: [W * .148, 316, 180, 100],
+    return pc ? { horizonte: H - 118, U: 900, ancla: Math.max(214, W * .152), k: .74, solX: [.90, bajadaDelSol(W)], lunaX: Math.max(330, W * .235), lunaY: H - 372, claro: [-.62, .60, .40, .36], texto: [W * .148, 316, 180, 100],
         torres: [[.10, 13, 2.5, .74], [.30, 11, 2.7, .98], [.52, 12.5, 2.6, .86], [.73, 11, 2.2, .66], [-.43, 24, 2.7, .52], [-.72, 30, 3.2, .42], [-.17, 21, 2.0, .5]] }
-      : { horizonte: H - 50, U: 660, ancla: W * .40, k: .45, solX: [.84, .13], lunaX: W * .885, lunaY: 114, claro: [-.12, 1.02, .30, .16], texto: [W * .42, 84, W * .38, 50],
+      : { horizonte: H - 50, U: 660, ancla: W * .40, k: .45, solX: [.84, .885], lunaX: W * .885, lunaY: 114, claro: [-.12, 1.02, .30, .16], texto: [W * .42, 84, W * .38, 50],
         torres: [[.13, 13, 2.2, .74], [-.17, 16, 2.4, .6], [.27, 19, 2.6, .58], [-.02, 24, 2.7, .5], [.26, 7.2, .8, .56], [0, 0, 1, 0], [0, 0, 1, 0]] };
   }
 
@@ -287,6 +293,13 @@ void main(){
     const r = [...document.querySelectorAll(".mirador > *")].map(x => x.getBoundingClientRect()).filter(x => x.width && x.bottom > 0); if (!r.length) return null;
     const x0 = Math.min(...r.map(x => x.left)), x1 = Math.max(...r.map(x => x.right)), y0 = Math.min(...r.map(x => x.top)), y1 = Math.max(...r.map(x => x.bottom));
     return y1 > y0 ? [(x0 + x1) / 2, (y0 + y1) / 2, (x1 - x0) / 2, (y1 - y0) / 2] : null;
+  }
+  /* Cuanto hay del centro del disco a la letra o el boton mas cercano de la cabecera. */
+  function lejosDeLetras(x, y) {
+    return Math.min(1e4, ...[...document.querySelectorAll(".mirador h1, .cielo-estado, .cielo-detalle, .revisiones li, .remedios .boton, .mirador [data-buscar]")].map(el => {
+      const g = document.createRange(); g.selectNodeContents(el); const c = el.matches("button, a") ? el.getBoundingClientRect() : g.getBoundingClientRect();
+      return c.width ? Math.hypot(Math.max(c.left - x, 0, x - c.right), Math.max(c.top - y, 0, y - c.bottom)) : 1e4;
+    }));
   }
   function componer(hora, clima, fecha) {
     const m = Momentos.en(hora), k = CLIMAS[clima] || CLIMAS.bien, E = encuadre(vista.w, vista.h); const frac = (hora - SALE) / (SEPONE - SALE);
@@ -300,12 +313,14 @@ void main(){
     if (k.apaga) apagar(m, k.apaga, deDia, clima);
     /* 4.8 a 1 contra la tinta secundaria, que es la mas debil: algo mas que el 4.5 de la norma */
     const Lt = Momentos.lum(m.cieloTinta2.c), clara = Lt > .4, tope = clara ? [(Lt + .05) / 4.8 - .05, 1] : [4.8 * (Lt + .05) - .05, 0];
-    return { tope, texto: cajaTexto() || E.texto, m, k, E, hora, clima, deDia, sol: [sx, sy], luna, dir, alt };
+    /* El sol se dibuja solo si no queda detras de una letra, y su resplandor llega hasta donde no le quita contraste a ninguna. */
+    const radio = m.radio * (vista.w < 700 ? .72 : 1), lejos = deDia ? lejosDeLetras(sx, sy) : 0, disco = !deDia || lejos > radio + 6 ? radio : -9;
+    return { tope, disco, aire: deDia && disco > 0 ? Math.min(radio * 3, lejos / 1.9) : 0, texto: cajaTexto() || E.texto, m, k, E, hora, clima, deDia, sol: [sx, sy], luna, dir, alt };
   }
   function apagar(m, f, deDia, clima) {
     const S = (clima === "caido" ? TORMENTA : NUBLADO)[deDia ? "dia" : "noche"], t = clima === "caido" ? 1 : .86; const mz = (a, b) => ({ c: Momentos.mezclaLin(a.c, L(b), t) });
     m.g = m.g.map((c, i) => mz(c, S.g[i])); m.bruma = mz(m.bruma, S.bruma); m.montes = m.montes.map((c, i) => mz(c, S.montes[i])); m.techos = m.techos.map((c, i) => mz(c, S.techos[i])); m.cupula = m.cupula.map((c, i) => mz(c, S.cupula[i])); m.muro = m.muro.map((c, i) => mz(c, S.muro[i]));
-    for (const q of ["luz", "ambA", "ambB"]) m[q] = [mz(m[q][0], S[q][0]), m[q][1] + (S[q][1] - m[q][1]) * t]; m.halo = [m.halo[0], m.halo[1] * (1 - t)]; m.halo2 = [m.halo2[0], m.halo2[1] * (1 - t)]; m.estrellas *= 1 - t; m.roce = [m.roce[0], m.roce[1] * (1 - t * .8)]; m.encendidas = Math.max(m.encendidas, S.encendidas * t);
+    for (const q of ["luz", "ambA", "ambB"]) m[q] = [mz(m[q][0], S[q][0]), m[q][1] + (S[q][1] - m[q][1]) * t]; m.halo = [m.halo[0], m.halo[1] * (1 - t)]; m.halo2 = [m.halo2[0], m.halo2[1] * (1 - t)]; m.estrellas *= 1 - t; m.ventana = mz(m.ventana, S.ventana); m.roce = [m.roce[0], m.roce[1] * (1 - t * .8)]; m.encendidas = Math.max(m.encendidas, S.encendidas * t);
     if (clima === "caido") { const V = TORMENTA.vidrio; for (const q in V) m[q] = Array.isArray(V[q]) && typeof V[q][0] === "string" ? [{ c: L(V[q][0]) }, V[q][1]] : typeof V[q] === "string" && V[q][0] === "#" ? { c: L(V[q]) } : V[q]; }
     if (clima === "caido" || clima === "aviso") { m.cieloTinta = { c: L("#f6fafd") }; m.cieloTinta2 = { c: L("#dde6ee") }; }
   }
@@ -339,7 +354,7 @@ void main(){
     const { m, k, E } = S, W = vista.w, H = vista.h; T.esc = textura(Math.round(W * dpr), Math.round(H * dpr), gl.SRGB8_ALPHA8, T.esc); hacia(T.esc);
     const lunaB = S.luna[0] ? m.disco[1] : 1;
     usar(P.escena, { uNub: T.nub.t, uNubR: T.nubR.t, uCiudad: T.ciudad.t, uRayoT: T.rayo && bolt ? T.rayo : T.nada, uBase: vol.base, uVista: [W, H], uCam: camara(E, W, H).px, uDpr: dpr, uEstrellas: m.estrellas, uLluvia: k.lluvia, uRayo: bolt ? Math.max(rayo, 1.15) : rayo, uBolt: bolt, uNiebla: k.niebla || 0, uAncla: E.ancla, uBanda: S.banda, uG: m.g.flatMap(col), uGe: m.e, uSolPx: S.sol, uHalo: fz(m.halo), uHalo2: fz(m.halo2),
-      uDisco: [k.disco ? m.radio * (vista.w < 700 ? .72 : 1) * (S.deDia && !m.disco[1] ? 0 : 1) : -9, ...mul(m.disco[0].c, S.deDia ? m.disco[1] : 1)], uLuna: [S.luna[0], S.luna[1], lunaB], uTexto: S.texto, uTope: S.tope, uEstira: W < 700 ? 1.5 : 1, uCumbre: Math.max(.83, E.horizonte / E.U * .97), uMonte: m.montes.flatMap(col), uBruma: col(m.bruma), uRoce: fz(m.roce), uCorre: [corre, 0] }); tri();
+      uDisco: [k.disco && !(S.deDia && !m.disco[1]) ? S.disco : -9, ...mul(m.disco[0].c, S.deDia ? m.disco[1] : 1)], uLuna: [S.luna[0], S.luna[1], lunaB], uTexto: S.texto, uTope: S.tope, uAire: k.disco && m.disco[1] ? S.aire : 0, uEstira: W < 700 ? 1.5 : 1, uCumbre: Math.max(.83, E.horizonte / E.U * .97), uMonte: m.montes.flatMap(col), uBruma: col(m.bruma), uRoce: fz(m.roce), uCorre: [corre, 0] }); tri();
     /* tres nitideces: la que se dobla en el canto, la intermedia y la de la cara */
     const cad = [[T.esc, "m1", 2, .9], ["m1", "b1", 4, 1.35], ["b1", "b2", 8, 1.5]];
     for (const [de, a, div, s] of cad) { const o = typeof de === "string" ? T[de] : de, w = Math.max(8, Math.round(W / div)), h = Math.max(8, Math.round(H / div)); T[a + "x"] = textura(w, h, gl.SRGB8_ALPHA8, T[a + "x"]); T[a] = textura(w, h, gl.SRGB8_ALPHA8, T[a]); hacia(T[a + "x"]); usar(P.gauss, { uT: o.t, uPaso: [1 / w, 0], uS: s }); tri(); hacia(T[a]); usar(P.gauss, { uT: T[a + "x"].t, uPaso: [0, 1 / h], uS: s }); tri(); }

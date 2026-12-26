@@ -6,11 +6,12 @@ const fs = require("fs"), path = require("path"), http = require("http"), { RAIZ
 const TIPOS = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webp": "image/webp", ".woff2": "font/woff2", ".webmanifest": "application/manifest+json" };
 
 /* caidas: rutas que responden 404 o 500 para simular una pagina caida. Los archivos se pueden
-   reusar 10 minutos, como en GitHub Pages. Si se le pone .version, sirve el panel como si se
-   hubiera publicado esa version. */
+   reusar 10 minutos, como en GitHub Pages. Se puede cambiar en marcha: .caidas, .version (sirve el
+   panel como si se hubiera publicado esa version) y .cuelga (rutas que aceptan y nunca contestan). */
 function dominio(caidas = {}) {
-  const yo = {}, srv = http.createServer((q, r) => {
+  const yo = { caidas }, srv = http.createServer((q, r) => {
     const p = decodeURIComponent(new URL(q.url, "http://x").pathname), fin = (c, t, x) => { r.writeHead(c, { "Content-Type": t || "text/html", "Cache-Control": c === 200 ? "max-age=600" : "no-store" }); r.end(q.method === "HEAD" ? undefined : x); };
+    if (yo.cuelga && yo.cuelga.test(p)) return;
     if (caidas[p]) return fin(caidas[p]);
     if (p === "/") return fin(200, "text/html", "<!DOCTYPE html><title>Chuta</title><h1>Chuta, Mi PC!</h1>");
     if (p === "/diamante-plus/") return fin(200, "text/html", "<!DOCTYPE html><title>Diamante+</title><h1>Diamante+</h1>");
@@ -27,17 +28,18 @@ function dominio(caidas = {}) {
 const aRest = v => v === null ? { nullValue: null } : v instanceof Date ? { timestampValue: v.toISOString() } : Array.isArray(v) ? { arrayValue: v.length ? { values: v.map(aRest) } : {} } : typeof v === "object" ? { mapValue: { fields: campos(v) } }
   : typeof v === "boolean" ? { booleanValue: v } : typeof v === "number" ? Number.isInteger(v) ? { integerValue: String(v) } : { doubleValue: v } : { stringValue: v };
 const campos = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, aRest(v)]));
-const PIXEL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+/* Una foto de celular: vertical, para que se note si algo la estira. */
+const FOTO = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="810" height="1080"><rect width="810" height="1080" fill="#888"/></svg>');
 
 function basesDePrueba(ahora) {
   const d = semilla("2026-12-21"), rutina = {}, mapa = (l, k, v) => Object.fromEntries(l.map(x => [x[k], x[v]]));
   for (const r of d.registros) rutina[`usuarios/u1/registros/${r.fecha}_${r.sesion}`] = r;
   rutina["usuarios/u1/datos/principal"] = { pesos: mapa(d.pesos, "fecha", "kg"), cinturas: mapa(d.cinturas, "fecha", "cm"), medidas: Object.fromEntries(d.medidas.map(({ fecha, ...x }) => [fecha, x])), diario: d.diario, semanal: {}, metas: { peso: { kg: 75 } } };
-  for (const t of ["frente", "lado"]) rutina[`usuarios/u1/fotos/2026-11-28_${t}`] = { fecha: "2026-11-28", tipo: t, img: PIXEL };
+  for (const t of ["frente", "lado"]) rutina[`usuarios/u1/fotos/2026-11-28_${t}`] = { fecha: "2026-11-28", tipo: t, img: FOTO };
   const partida = (i, gano) => ({ id: `0000000${i}-aaaa-bbbb-cccc-dddddddddddd`, inicio: new Date(ahora - (i * 26 + 5) * 3600e3).toISOString(), dia: "2026-12-2" + (3 - (i % 3)), mapa: ["Lotus", "Haven", "Bind"][i % 3], agente: ["Clove", "Reyna", "KAY/O"][i % 3], gano, marcador: gano ? [13, 8] : [7, 13], k: 17 - i, m: 12, a: 3, dano: 127.5 + i, nota: null, rr: gano ? 19 : -14, frase: "Jugaste bien y se perdió: segundo de los diez jugadores de la sala." });
   const lista = [0, 1, 1, 0, 0, 1, 1, 0, 1, 1].map((g, i) => partida(i, g)), json = x => ({ json: JSON.stringify(x), actualizado: new Date(ahora - 2 * 3600e3) });
   const diamante = {
-    "diamante/meta": json({ version: "2.0.0", partidas_total: 10, desde: "2026-10-20", rango: { rango: "Diamond 2", rr: 91, elo: 1691, faltan: 9 }, ultima: { id: lista[0].id, inicio: lista[0].inicio, mapa: "Lotus", agente: "Clove", gano: 0, marcador: [7, 13] }, huellas: { partidas: "h1" } }),
+    "diamante/meta": json({ version: "2.0.0", documentos: 2, partidas_total: 10, desde: "2026-10-20", rango: { rango: "Diamond 2", rr: 91, elo: 1691, faltan: 9 }, ultima: { id: lista[0].id, inicio: lista[0].inicio, mapa: "Lotus", agente: "Clove", gano: 0, marcador: [7, 13] }, huellas: { partidas: "h1" } }),
     "diamante/partidas": json({ lista }), "diamante/latido": { revisado: new Date(ahora - 4 * 60000), estado: "ok" }, "diamante/plan": json({ inicio: "2026-12-07", maximo_dia: 3, reglas: ["Para tras 2 derrotas"], semanas: [] }), "diamante/clips": json({ clips: [], errores: [] })
   };
   const largo = JSON.stringify({ comparacion: [{ clave: "hs", yo: 24, otros: 21 }], agentes: [], rr: lista.map((p, i) => [p.inicio, 1600 + i * 9, p.rr, p.id]) }), corte = 90;
@@ -45,11 +47,13 @@ function basesDePrueba(ahora) {
   for (const p of lista) diamante[`diamante/partida_${p.id}`] = json({ ...p, rondas_detalle: [{ n: 1, lado: 0, gano: 1, k: 2 }, { n: 2, lado: 0, gano: 0, k: 0 }] });
   return { "rutina-9572d": rutina, "diamante-plus": diamante };
 }
-/* Devuelve [estado, cuerpo]. o.abierta = proyecto sin reglas; o.niega = proyecto que rechaza la cuenta. */
+/* Devuelve [estado, cuerpo]. o.abierta = proyecto sin reglas; o.niega = proyecto que rechaza la cuenta;
+   o.falla = codigo de error para todo lo que se lee con sesion. */
 function firestore(bases, o, metodo, url, cabeceras, cuerpo) {
   const m = /projects\/([^/]+)\/databases\/\(default\)\/documents\/?([^?]*)/.exec(decodeURIComponent(url.pathname)), [, proy, resto] = m, docs = bases[proy], niega = [403, { error: { code: 403, message: "Missing or insufficient permissions.", status: "PERMISSION_DENIED" } }];
   o.pedidos.push(`${metodo} ${proy} ${resto}${url.search}`);
   if (!cabeceras.authorization) return o.abierta === proy ? [200, { documents: [] }] : niega;
+  if (o.falla) return [o.falla, { error: { message: "falla simulada" } }];
   if (cabeceras.authorization !== `Bearer token-${proy}` || o.niega === proy) return niega;
   const armar = (k, masc) => { const v = docs[k], x = masc.length ? Object.fromEntries(Object.entries(v).filter(([c]) => masc.includes(c))) : v; return { name: `projects/${proy}/databases/(default)/documents/${k}`, fields: campos(x), createTime: "2026-11-23T12:00:00Z", updateTime: "2026-12-21T23:00:00Z" }; };
   const masc = url.searchParams.getAll("mask.fieldPaths"), hijos = p => Object.keys(docs).filter(k => k.startsWith(p + "/") && !k.slice(p.length + 1).includes("/"));
@@ -101,7 +105,7 @@ async function simular(cx, o = {}) {
     if (u.hostname === "firestore.googleapis.com") return json(firestore(bases, o, q.method(), u, q.headers(), q.postDataJSON()));
     if (u.hostname === "api.github.com") return json(github(o, u.pathname));
     if (u.hostname === "www.githubstatus.com") return json([200, { components: [{ name: "Pages", status: o.avisoGithub ? "major_outage" : "operational" }, { name: "Copilot", status: "major_outage" }] }]);
-    if (u.hostname === "status.firebase.google.com") return json([200, [{ end: "2026-11-26T17:31:00+00:00", service_name: "Cloud Firestore", affected_products: [{ title: "Cloud Firestore" }] }]]);
+    if (u.hostname === "status.cloud.google.com") return json([200, [{ end: "2026-10-20T12:08:00+00:00", affected_products: [{ title: "Cloud Firestore" }] }, { affected_products: [{ title: "Vertex AI" }] }]]);
     const m = /firebase-(app|auth)\.js/.exec(u.pathname);
     if (m && !o.sinSdk) return r.fulfill({ contentType: "text/javascript", headers: { "Access-Control-Allow-Origin": "*" }, body: SDK[m[1]] });
     o.fuera.push(q.url()); return r.abort();

@@ -43,15 +43,19 @@ const num = (v, d) => hayValor(v) && isFinite(v) ? Number(v).toLocaleString("es-
 const plural = (n, uno, varios) => num(n) + " " + (n === 1 ? uno : varios);
 const signo = v => (v > 0 ? "+" : v < 0 ? "−" : "") + num(Math.abs(v));
 function pesoDe(bytes) { return bytes < 1024 ? num(bytes) + " B" : bytes < 1048576 ? num(bytes / 1024, bytes < 10240 ? 1 : 0) + " KB" : num(bytes / 1048576, 1) + " MB"; }
+const espera = ms => new Promise(listo => setTimeout(listo, ms));
 /* Sin tildes ni mayusculas, para buscar. */
 const llano = t => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /* ---------- Fechas: siempre la hora de Ecuador ---------- */
 const ZONA = "America/Guayaquil";
+/* Lo que hay que sumarle al reloj de este equipo para tener la hora real. La dice el servidor de las paginas (estado.js). */
+const reloj = { desfase: 0 };
+const ahoraReal = () => Date.now() + reloj.desfase;
 function haceCuanto(cuando, ahora) {
   const t = cuando instanceof Date ? cuando.getTime() : typeof cuando === "number" ? cuando : Date.parse(cuando);
   if (!isFinite(t)) return "";
-  const min = Math.floor(((ahora || Date.now()) - t) / 60000), horas = Math.floor(min / 60), dias = Math.floor(horas / 24);
+  const min = Math.floor(((ahora || ahoraReal()) - t) / 60000), horas = Math.floor(min / 60), dias = Math.floor(horas / 24);
   if (min < 1) return "hace un momento";
   if (min < 60) return "hace " + min + " min";
   if (horas < 24) return "hace " + horas + " h";
@@ -63,7 +67,7 @@ function haceCuanto(cuando, ahora) {
 }
 const fechaHora = cuando => new Date(cuando).toLocaleString("es-EC", { timeZone: ZONA, day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }).replace(/\./g, "");
 /* Hora decimal en Ecuador (18.5 = 18:30). Ecuador continental no cambia de hora: siempre UTC-5. */
-const horaEcuador = ahora => ((ahora || Date.now()) / 3600000 + 19) % 24;
+const horaEcuador = ahora => ((ahora || ahoraReal()) / 3600000 + 19) % 24;
 
 /* ---------- Copias en el navegador (solo claves propias, con el prefijo "panel-") ---------- */
 function leerCopia(clave) { try { return JSON.parse(localStorage.getItem(clave)); } catch (e) { return null; } }
